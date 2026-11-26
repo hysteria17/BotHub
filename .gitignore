@@ -1,3 +1,15 @@
+# Local configuration
+.env
+.env.*
+!.env.example
+/compose.local.yml
+
+# Frontend and backend build output
+/frontend/node_modules/
+/frontend/dist/
+/frontend/coverage/
+/backend/target/
+
 # Compiled class file
 *.class
 

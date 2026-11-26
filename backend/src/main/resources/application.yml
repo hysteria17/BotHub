@@ -1,0 +1,24 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+
+spring:
+  application:
+    name: bothub
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5432/appdb
+    username: app
+    password: ${POSTGRES_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: ${REDIS_PASSWORD}
+      repositories:
+        enabled: false
+  flyway:
+    create-schemas: false

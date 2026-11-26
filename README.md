@@ -1,2 +1,91 @@
 # BotHub
-BotHub service - Choose your bot or make your own
+
+BotHub is a local educational web app for browsing, creating, and chatting with bots whose roles are defined by meta-prompts. Users choose an available language model and spend Botties on successful model requests. Use synthetic test data and keep the app out of production.
+
+## Project documentation
+
+- [Product specification](docs/product-specification.md) defines MVP behavior and open product decisions.
+- [Entity domain model](docs/entity-domain-model.md) defines the proposed PostgreSQL schema.
+- [Architecture](docs/architecture.md) describes the stack and local environment.
+- [API conventions](docs/api-conventions.md) defines the proposed HTTP and JSON rules shared by all endpoints.
+- [Development plan](docs/plan.md) defines the delivery sequence for the first usable release.
+
+## Local infrastructure
+
+Use `podman compose` as the preferred way to start and manage PostgreSQL and Redis. The frontend and backend run on the host.
+
+On macOS, check the VM with `podman machine list`. Run `podman machine init --now` if no VM exists or `podman machine start` if the default VM is stopped. Install the Compose provider with `brew install podman-compose` if needed. [Podman machine documentation](https://docs.podman.io/en/stable/markdown/podman-machine.1.html) · [Podman Compose documentation](https://docs.podman.io/en/stable/markdown/podman-compose.1.html)
+
+Create a local `.env` with shell-compatible assignments for `POSTGRES_PASSWORD` and `REDIS_PASSWORD`. Quote values containing shell special characters. Git ignores this file.
+
+### Start services with Compose
+
+Run these commands from the repository root for a fresh setup.
+
+```sh
+export PODMAN_COMPOSE_PROVIDER=podman-compose
+set -a
+. ./.env
+set +a
+podman compose up -d
+podman compose ps
+```
+
+PostgreSQL uses database `appdb` and user `app` on `127.0.0.1:5432`. Redis listens on `127.0.0.1:6379`. Wait for both containers to report `healthy`.
+
+### Reuse an existing PostgreSQL volume
+
+If your data is already on a standalone Podman volume, find the volume with `podman volume ls`. For the previous BotHub setup, create a local `compose.local.yml` in the repository root with the following contents. Use the actual volume name if it differs. Git ignores this override.
+
+```yaml
+volumes:
+  pgdata:
+    name: bothub-pgdata
+    external: true
+```
+
+Use the password already set for the database user. If the previous standalone containers are running, stop them with `podman stop bothub-postgres bothub-redis` to free the ports. With the environment loaded as above, use the same Compose files for this setup's startup, status checks, and shutdown.
+
+```sh
+podman compose -p bothub -f docker-compose.yml -f compose.local.yml up -d
+podman compose -p bothub -f docker-compose.yml -f compose.local.yml ps
+```
+
+## Run the application
+
+Use Node.js 24 with npm, JDK 25, and Maven 3.9 or 3.10. The runtime versions are recorded in [`.nvmrc`](.nvmrc) and [`.java-version`](.java-version). Check that `mvn --version` reports Java 25.
+
+On macOS with Homebrew, set `JAVA_HOME` to select JDK 25.
+
+```sh
+export JAVA_HOME="$(brew --prefix openjdk@25)/libexec/openjdk.jdk/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PATH"
+```
+
+Start PostgreSQL and Redis first. In one terminal, load the same `.env` file used for local infrastructure and start the backend from the repository root.
+
+```sh
+set -a
+. ./.env
+set +a
+cd backend
+mvn spring-boot:run
+```
+
+In another terminal, start the frontend from the repository root.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [BotHub](http://127.0.0.1:5173). Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
+
+## Development checks
+
+From `frontend/`, run `npm ci`, `npm run lint`, `npm run format:check`, `npm test`, and `npm run build`. Use `npm run format` to apply Prettier formatting.
+
+From `backend/`, run `mvn verify` to run JUnit tests, build the executable JAR, and check Java lint and formatting. Use `mvn spotless:apply` to apply Java formatting.
+
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs these checks on pushes and pull requests. The scaffold smoke tests require no local services or credentials.
