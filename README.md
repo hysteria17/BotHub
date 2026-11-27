@@ -18,6 +18,8 @@ On macOS, check the VM with `podman machine list`. Run `podman machine init --no
 
 Create a local `.env` with shell-compatible assignments for `POSTGRES_PASSWORD` and `REDIS_PASSWORD`. Quote values containing shell special characters. Git ignores this file.
 
+For the first backend start against a fresh database, also set `BOTHUB_BOOTSTRAP_ADMIN_EMAIL` and `BOTHUB_BOOTSTRAP_ADMIN_PASSWORD` in `.env`. Use synthetic credentials and a valid email address. Flyway creates the initial administrator once and assigns a random display username. Later starts use the existing account, even if the bootstrap variables are changed or removed.
+
 ### Start services with Compose
 
 Run these commands from the repository root for a fresh setup.
@@ -80,7 +82,7 @@ npm ci
 npm run dev
 ```
 
-Open [BotHub](http://127.0.0.1:5173). Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
+Open [BotHub](http://127.0.0.1:5173) and sign in using the bootstrap email and password. The administration page restores your session on reload. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
 
 ## Development checks
 
@@ -88,4 +90,20 @@ From `frontend/`, run `npm ci`, `npm run lint`, `npm run format:check`, `npm tes
 
 From `backend/`, run `mvn verify` to run JUnit tests, build the executable JAR, and check Java lint and formatting. Use `mvn spotless:apply` to apply Java formatting.
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) runs these checks on pushes and pull requests. The scaffold smoke tests require no local services or credentials.
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs these checks on pushes and pull requests. The default test suites require no local services or credentials.
+
+### Run the PostgreSQL integration tests
+
+Use the PostgreSQL instance already running for local development. Each test creates and removes its own scratch schema in `appdb`. The configured database user needs permission to create schemas.
+
+Run the migration tests from the repository root.
+
+```sh
+set -a
+. ./.env
+set +a
+BOTHUB_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/appdb \
+BOTHUB_TEST_POSTGRES_USER=app \
+BOTHUB_TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+mvn -f backend/pom.xml -Dtest=BootstrapAdministratorPostgresTest test
+```

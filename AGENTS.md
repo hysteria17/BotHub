@@ -40,6 +40,12 @@ Use `podman compose` as the preferred way to manage local PostgreSQL and Redis. 
 
 GitHub Actions also runs `mvn verify` from `backend/` to combine tests, lint, the formatting check, and the build.
 
+## Testing and local instances
+
+- Use unit tests and programmatic checks to verify changes. Keep web-layer tests in process when possible. Do not open a browser or run browser-driven acceptance tests.
+- Reuse the existing PostgreSQL, Redis, backend, and frontend instances when a check needs running services. Rebuild or restart the existing instances when necessary. Do not launch temporary service or application instances for verification. If a required instance is unavailable, run the independent checks and report which service-dependent checks you could not run.
+- Use synthetic fixtures and isolate writes from existing application data. For PostgreSQL migration tests, use scratch schemas on the existing instance.
+
 ## Engineering conventions
 
 - Organize `frontend/src/` by feature. Use `PascalCase.tsx` for React component files, `camelCase` for functions and variables, and `useSomething` for hooks.

@@ -1,0 +1,109 @@
+package dev.bothub.auth.security;
+
+import dev.bothub.auth.api.ApiProblem;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.function.Supplier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import tools.jackson.databind.ObjectMapper;
+
+@Configuration(proxyBeanMethods = false)
+class SessionSecurity {
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+    }
+
+    @Bean
+    HttpSessionSecurityContextRepository securityContexts() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    @Bean
+    HttpSessionCsrfTokenRepository csrfTokens() {
+        return new HttpSessionCsrfTokenRepository();
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            HttpSessionSecurityContextRepository securityContexts,
+            HttpSessionCsrfTokenRepository csrfTokens,
+            ObjectMapper mapper)
+            throws Exception {
+        return http.securityContext(context -> context.securityContextRepository(securityContexts))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .headers(
+                        headers ->
+                                headers.cacheControl(cache -> cache.disable())
+                                        .addHeaderWriter(
+                                                new StaticHeadersWriter(
+                                                        HttpHeaders.CACHE_CONTROL, "no-store")))
+                .csrf(
+                        csrf ->
+                                csrf.csrfTokenRepository(csrfTokens)
+                                        .csrfTokenRequestHandler(headerOnlyCsrfHandler()))
+                .exceptionHandling(
+                        errors ->
+                                errors.authenticationEntryPoint(
+                                                (request, response, cause) ->
+                                                        ApiProblem.AUTHENTICATION_REQUIRED.write(
+                                                                response, mapper))
+                                        .accessDeniedHandler(
+                                                (request, response, cause) -> {
+                                                    ApiProblem problem =
+                                                            cause instanceof CsrfException
+                                                                    ? ApiProblem.CSRF_FAILED
+                                                                    : ApiProblem.ACCESS_DENIED;
+                                                    problem.write(response, mapper);
+                                                }))
+                .authorizeHttpRequests(
+                        auth ->
+                                auth.requestMatchers(
+                                                "/api/v1/auth/csrf-token", "/api/v1/auth/login")
+                                        .permitAll()
+                                        .requestMatchers("/api/v1/users/me")
+                                        .authenticated()
+                                        .anyRequest()
+                                        .denyAll())
+                .build();
+    }
+
+    private CsrfTokenRequestHandler headerOnlyCsrfHandler() {
+        return new CsrfTokenRequestHandler() {
+            private final XorCsrfTokenRequestAttributeHandler delegate =
+                    new XorCsrfTokenRequestAttributeHandler();
+
+            @Override
+            public void handle(
+                    HttpServletRequest request,
+                    HttpServletResponse response,
+                    Supplier<CsrfToken> csrfToken) {
+                delegate.handle(request, response, csrfToken);
+            }
+
+            @Override
+            public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken token) {
+                if (request.getHeader(token.getHeaderName()) == null) {
+                    return null;
+                }
+                return delegate.resolveCsrfTokenValue(request, token);
+            }
+        };
+    }
+}

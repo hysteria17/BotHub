@@ -16,6 +16,8 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 **Story.** As an administrator, I can sign in using the account created during local database setup.
 
+**API contract.** [OpenAPI YAML](openapi.yaml) defines CSRF token retrieval, sign-in, and current account lookup for the protected page.
+
 **Acceptance criteria**
 
 - On a fresh local PostgreSQL database, the initial Flyway migration creates `users` and automatically inserts one active account with `is_admin = true` and a randomly generated `username`. Restarting the application preserves the account and its username. Local bootstrap credentials come from environment variables and stay out of source control.
@@ -33,7 +35,7 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 - The registration form accepts a valid email and matching passwords. The API rejects case-insensitive duplicate emails and creates a regular account with a randomly generated `username`, 150 Botties, and a recorded reward timestamp.
 - After registration, the user can sign in through the form from slice 1 and reach a protected page available to regular users. A successful sign-in credits 50 Botties once at least 24 hours have elapsed since the previous reward. A blocked fixture account cannot sign in or perform authenticated operations.
 - A signed-in user can edit their own username from the account page. The change persists across sign-ins. The API rejects blank usernames and attempts to change another user's username. Different accounts can use the same username, and sign-in continues to use email and password.
-- **Sign out** ends the current server-side session, clears its browser cookie, and returns the user to the sign-in page. A protected API request using the ended session returns `401`, and the user can sign in again.
+- **Sign out** calls `POST /api/v1/auth/logout` to end the current server-side session and clear its browser cookie. The UI returns the user to the sign-in page. A protected API request using the ended session returns `401`, and the user can sign in again.
 
 **Depends on** slice 1 for the `users` table and shared sign-in flow.
 

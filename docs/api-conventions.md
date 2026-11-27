@@ -2,6 +2,10 @@
 
 **Status** — Proposed defaults for the BotHub HTTP API. The [product specification](product-specification.md) defines product behavior and access rules.
 
+## Endpoint contracts
+
+Use [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html) in YAML. Add each slice's HTTP operations to [the API contract](openapi.yaml) before implementing them. Specify request and response schemas, access requirements, relevant headers, and error responses.
+
 ## Paths and versioning
 
 - Use `/api/v1` as the base path. Use plural nouns in lowercase `kebab-case` for collection segments, with no trailing slash. The generic forms are `/api/v1/{resources}` and `/api/v1/{resources}/{id}`.
@@ -70,6 +74,7 @@ See [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html) and [RFC 6585]
 
 ## Authentication and authorization
 
+- Group authentication operations under `/api/v1/auth`. Use `POST /api/v1/auth/login` to sign in and `GET /api/v1/auth/csrf-token` to obtain a CSRF token.
 - Use the [architecture's browser session](architecture.md#authentication-and-authorization). The server issues an opaque session ID in a host-only `Set-Cookie` with `HttpOnly`, `Secure` over HTTPS, and `SameSite=Lax`. The browser sends it in `Cookie`. Require a CSRF token in `X-CSRF-TOKEN` for unsafe browser requests covered by CSRF protection, including sign-in. The API uses JSON errors and the frontend handles sign-in navigation.
 - A protected request with a missing, invalid, or expired session returns `401` with code `authentication_required` and `WWW-Authenticate: Session realm="BotHub"`. `Session` is the BotHub-specific challenge for obtaining a session cookie through sign-in. An authenticated caller denied access gets `403` with code `access_denied` unless the resource's access rules call for `404`. A failed CSRF check returns `403` with code `csrf_failed`. [HTTP authentication and challenge semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-http-authentication)
 

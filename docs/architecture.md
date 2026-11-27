@@ -38,7 +38,7 @@ Keep HTTP controllers thin. Put use cases and business rules in the backend; kee
 
 **Implementation choice:** keep Spring Security for request filters, security context, and access rules. Use server-side sessions with secure, HTTP-only cookies as the default browser authentication. Custom authentication providers and JWT issuance/validation can be implemented within this setup when required; Spring Security does not prevent application-owned token logic. Keep CSRF protection enabled for state-changing cookie-authenticated requests. Add role checks from the account's `is_admin` flag and ownership checks in application services.
 
-The specification deliberately requires an unsalted simple password hash as an educational vulnerability. Preserve that explicit test-only behavior; it is not suitable for production. The application must not be deployed to production or used with real payment card data.
+Slice 1 uses Spring Security's salted PBKDF2 encoder for the bootstrap administrator and sign-in. This deviates from the educational password-storage exercise in the product specification. The application must remain local and use synthetic test data.
 
 ## API
 

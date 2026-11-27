@@ -1,0 +1,277 @@
+openapi: 3.1.2
+info:
+  title: BotHub API
+  version: '1.0.0'
+  description: |
+    Release 1, slice 1. The browser uses the same origin as the API and sends
+    the session cookie with API requests. Responses for these operations use
+    `Cache-Control: no-store`.
+servers:
+  - url: /api/v1
+paths:
+  /auth/csrf-token:
+    get:
+      operationId: getCsrfToken
+      summary: Get a CSRF token for the current browser session
+      description: |
+        Available before and after sign-in. If the browser has no usable session,
+        initialize an anonymous session and issue its cookie. This GET may create
+        transient session state for CSRF protection.
+      security: []
+      responses:
+        '200':
+          description: A token bound to the browser session.
+          headers:
+            Set-Cookie:
+              description: Sent when the server initializes a session.
+              schema:
+                $ref: '#/components/schemas/SessionCookie'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token:
+                    type: string
+                    minLength: 1
+                    description: Opaque token to send in `X-CSRF-TOKEN`.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/login:
+    post:
+      operationId: signIn
+      summary: Sign in with email and password
+      description: |
+        Validate the CSRF token against the incoming browser session before
+        checking credentials. Match email case-insensitively. Use the password
+        exactly as entered. On success, rotate the session ID, invalidate the
+        previous CSRF token, and return the authenticated account. Fetch a new
+        CSRF token before the next unsafe request.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInRequest'
+      responses:
+        '200':
+          description: Signed in. The session cookie is required on subsequent authenticated requests.
+          headers:
+            Set-Cookie:
+              required: true
+              description: The rotated session cookie.
+              schema:
+                $ref: '#/components/schemas/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentAccount'
+        '400':
+          description: A missing request body or malformed JSON produces `invalid_request_body`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: An unknown email, incorrect password, or blocked account produces the same response.
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/SessionChallenge'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /problems/invalid-credentials
+                title: Sign-in failed
+                status: 401
+                code: invalid_credentials
+                detail: The email or password is incorrect.
+        '403':
+          description: A missing or invalid CSRF token or session binding produces `csrf_failed`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /problems/csrf-failed
+                title: CSRF check failed
+                status: 403
+                code: csrf_failed
+                detail: Refresh the sign-in page and try again.
+        '415':
+          description: A request body with an unsupported or missing Content-Type produces `unsupported_media_type`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Valid JSON that fails the sign-in request schema produces `validation_failed`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+              example:
+                type: /problems/validation-failed
+                title: Validation failed
+                status: 422
+                code: validation_failed
+                detail: Correct the invalid fields and try again.
+                errors:
+                  - location: body
+                    pointer: /email
+                    code: required
+                    message: Email is required.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /users/me:
+    get:
+      operationId: getCurrentAccount
+      summary: Get the signed-in account
+      description: |
+        Resolve the account from the authenticated session. Read its current
+        username, administrator flag, and blocked status from PostgreSQL.
+        The protected page uses `isAdmin` from this response to decide whether
+        to display the administrator view on reload.
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Current account for any signed-in, active user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentAccount'
+        '401':
+          description: The session is missing, anonymous, invalid, or expired, or its account no longer exists.
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/SessionChallenge'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /problems/authentication-required
+                title: Authentication required
+                status: 401
+                code: authentication_required
+                detail: Sign in to continue.
+        '403':
+          description: A blocked account with an existing authenticated session receives `access_denied`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Opaque ID for an anonymous or authenticated server-side session.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+      description: Token from `GET /auth/csrf-token` for the session identified by the cookie.
+  headers:
+    SessionChallenge:
+      description: BotHub session authentication challenge.
+      required: true
+      schema:
+        type: string
+        const: 'Session realm="BotHub"'
+  responses:
+    InternalError:
+      description: An unexpected server failure produces `internal_error`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    SessionCookie:
+      type: string
+      description: |
+        Sets `JSESSIONID` as a host-only session cookie with `Path=/api/v1`,
+        `HttpOnly`, and `SameSite=Lax`. Include `Secure` over HTTPS.
+    SignInRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+          description: Use an ASCII email address with a dotted domain. Use Punycode for internationalized domain names.
+          examples: [admin@example.test]
+        password:
+          type: string
+          format: password
+          minLength: 1
+          writeOnly: true
+    CurrentAccount:
+      type: object
+      required: [id, username, isAdmin]
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          examples: ['1']
+        username:
+          type: string
+          pattern: '\S'
+          examples: [quiet-otter]
+        isAdmin:
+          type: boolean
+          description: The current value of the account's `is_admin` flag.
+    Problem:
+      type: object
+      required: [type, title, status, code, detail]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          pattern: '^/problems/'
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        code:
+          type: string
+          pattern: '^[a-z][a-z0-9]*(_[a-z0-9]+)*$'
+        detail:
+          type: string
+    ValidationProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [location, pointer, code, message]
+                properties:
+                  location:
+                    type: string
+                    const: body
+                  pointer:
+                    type: string
+                    description: JSON Pointer to the invalid field or the empty string for the entire body.
+                    pattern: '^(/([^~/]|~[01])*)*$'
+                  code:
+                    type: string
+                  message:
+                    type: string
