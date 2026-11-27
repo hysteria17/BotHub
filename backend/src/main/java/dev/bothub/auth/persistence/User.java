@@ -30,6 +30,14 @@ public class User {
 
     protected User() {}
 
+    public User(String email, String username, String passwordHash, Instant registeredAt) {
+        this.email = email;
+        this.username = username;
+        this.passwordHash = passwordHash;
+        this.lastDailyRewardAt = registeredAt;
+        this.bottiesBalance = 150;
+    }
+
     public long getId() {
         return id;
     }
@@ -48,5 +56,22 @@ public class User {
 
     public boolean isBlocked() {
         return blocked;
+    }
+
+    public int getBottiesBalance() {
+        return bottiesBalance;
+    }
+
+    public Instant getLastDailyRewardAt() {
+        return lastDailyRewardAt;
+    }
+
+    public void grantDailyReward(Instant rewardAt) {
+        bottiesBalance = Math.addExact(bottiesBalance, 50);
+        lastDailyRewardAt = rewardAt;
+    }
+
+    public void changeUsername(String username) {
+        this.username = username;
     }
 }

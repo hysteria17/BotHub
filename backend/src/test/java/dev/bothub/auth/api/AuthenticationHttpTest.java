@@ -1,17 +1,31 @@
 package dev.bothub.auth.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.bothub.auth.application.EmailAlreadyRegisteredException;
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
+import dev.bothub.observability.ApiRequestLoggingFilter;
 import jakarta.servlet.http.Cookie;
+import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.FilterChainProxy;
@@ -35,16 +49,24 @@ import tools.jackson.databind.ObjectMapper;
 class AuthenticationHttpTest {
     private static final String LOGIN = "/auth/login";
     private static final String TOKEN = "/auth/csrf-token";
+    private static final String REGISTER = "/auth/register";
+    private static final String LOGOUT = "/auth/logout";
     private static final String ACCOUNT = "/users/me";
+    private static final String MERGE_PATCH = "application/merge-patch+json";
     private static final String EMAIL = "ADMIN@example.test";
     private static final String PASSWORD = " sample password ";
     private static final String LOGIN_BODY =
             """
             {"email":"ADMIN@example.test","password":" sample password "}
             """;
+    private static final String REGISTRATION_BODY =
+            """
+            {"email":"new@example.test","password":" sample password ","passwordConfirmation":" sample password "}
+            """;
 
     @Autowired private WebApplicationContext context;
     @Autowired private FilterChainProxy securityFilters;
+    @Autowired private ApiRequestLoggingFilter requestLogging;
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder passwords;
     @MockitoBean private UserRepository users;
@@ -54,14 +76,117 @@ class AuthenticationHttpTest {
 
     @BeforeEach
     void accountFixture() {
-        http = MockMvcBuilders.webAppContextSetup(context).addFilters(securityFilters).build();
+        http =
+                MockMvcBuilders.webAppContextSetup(context)
+                        .addFilters(requestLogging, securityFilters)
+                        .build();
         user = mock(User.class);
         when(user.getId()).thenReturn(41L);
         when(user.getUsername()).thenReturn("sample-admin");
         when(user.isAdmin()).thenReturn(true);
         when(user.getPasswordHash()).thenReturn(passwords.encode(PASSWORD));
-        when(users.findByLoginEmail(EMAIL)).thenReturn(Optional.of(user));
+        when(user.getBottiesBalance()).thenReturn(150);
+        when(user.getLastDailyRewardAt()).thenReturn(Instant.now());
+        when(users.lockByLoginEmail(EMAIL)).thenReturn(Optional.of(user));
         when(users.findById(41L)).thenReturn(Optional.of(user));
+        when(users.lockById(41L)).thenReturn(Optional.of(user));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void correlatesSessionEventsAndApiResponsesWithoutLoggingInput(CapturedOutput output)
+            throws Exception {
+        MvcResult rejected =
+                perform(
+                        MockMvcRequestBuilders.post("/api/v1/auth/login?secret=synthetic-query")
+                                .header("X-Request-ID", "synthetic-incoming-id")
+                                .header("X-CSRF-TOKEN", "synthetic-csrf")
+                                .cookie(new Cookie("JSESSIONID", "synthetic-cookie"))
+                                .contentType("application/json")
+                                .content(LOGIN_BODY),
+                        null);
+        assertProblem(rejected, 403, "csrf_failed");
+        String rejectedId = requestId(rejected);
+
+        MvcResult provisional = get(TOKEN, null);
+        MockHttpSession session = session(provisional);
+        String csrf = json(provisional).get("token").asString();
+        MvcResult failed =
+                post(
+                        session,
+                        csrf,
+                        "application/json",
+                        LOGIN_BODY.replace(PASSWORD, "wrong-secret"));
+        assertProblem(failed, 401, "invalid_credentials");
+        MvcResult login = post(session, csrf, "application/json", LOGIN_BODY);
+        assertThat(login.getResponse().getStatus()).isEqualTo(200);
+        MvcResult logout =
+                post(
+                        LOGOUT,
+                        session,
+                        json(get(TOKEN, session)).get("token").asString(),
+                        null,
+                        null);
+        assertThat(logout.getResponse().getStatus()).isEqualTo(204);
+
+        assertThat(output.getAll().lines())
+                .anySatisfy(
+                        line ->
+                                assertThat(line)
+                                        .contains(
+                                                "http_request",
+                                                rejectedId,
+                                                "POST",
+                                                "/api/v1/auth/login",
+                                                "403",
+                                                "durationMs"));
+        assertThat(output.getAll().lines())
+                .anySatisfy(
+                        line ->
+                                assertThat(line)
+                                        .contains(
+                                                "sign_in_failed",
+                                                requestId(failed),
+                                                "invalid_credentials")
+                                        .doesNotContain("accountId"));
+        assertThat(output.getAll().lines())
+                .anySatisfy(
+                        line ->
+                                assertThat(line)
+                                        .contains(
+                                                "sign_in_succeeded",
+                                                requestId(login),
+                                                "accountId",
+                                                "41"));
+        assertThat(output.getAll().lines())
+                .anySatisfy(
+                        line -> assertThat(line).contains("http_request", requestId(login), "200"));
+        assertThat(output.getAll().lines())
+                .anySatisfy(
+                        line ->
+                                assertThat(line)
+                                        .contains(
+                                                "signed_out",
+                                                requestId(logout),
+                                                "accountId",
+                                                "41"));
+        assertThat(output.getAll())
+                .doesNotContain(
+                        EMAIL,
+                        PASSWORD,
+                        "wrong-secret",
+                        "synthetic-query",
+                        "synthetic-incoming-id",
+                        "synthetic-csrf",
+                        "synthetic-cookie",
+                        csrf);
+        assertThat(MDC.get("requestId")).isNull();
+    }
+
+    private static String requestId(MvcResult result) {
+        String id = result.getResponse().getHeader("X-Request-ID");
+        assertThat(id).matches("[0-9a-f-]{36}");
+        return id;
     }
 
     @Test
@@ -80,7 +205,7 @@ class AuthenticationHttpTest {
                 .isEqualTo(
                         mapper.readTree(
                                 """
-                {"id":"41","username":"sample-admin","isAdmin":true}
+                {"id":"41","username":"sample-admin","isAdmin":true,"bottiesBalance":150}
                 """));
         MockHttpSession authenticatedSession = session(login);
         assertThat(authenticatedSession.getId()).isNotEqualTo(oldSessionId);
@@ -183,13 +308,265 @@ class AuthenticationHttpTest {
                 .isEqualTo("invalid_email");
     }
 
+    @Test
+    void registersWithoutSigningInOrRotatingTheSession() throws Exception {
+        MvcResult provisional = get(TOKEN, null);
+        MockHttpSession session = session(provisional);
+        String id = session.getId();
+        String token = json(provisional).get("token").asString();
+        when(users.saveAndFlush(any(User.class)))
+                .thenAnswer(
+                        call -> {
+                            User created = call.getArgument(0);
+                            User persisted = spy(created);
+                            doReturn(42L).when(persisted).getId();
+                            return persisted;
+                        });
+        MvcResult registered =
+                post(REGISTER, session, token, "application/json", REGISTRATION_BODY);
+        assertThat(registered.getResponse().getStatus()).isEqualTo(201);
+        assertThat(registered.getResponse().getHeader("Location")).isEqualTo("/api/v1/users/42");
+        assertThat(registered.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        JsonNode account = json(registered);
+        assertThat(account.propertyNames())
+                .containsExactlyInAnyOrder("id", "username", "isAdmin", "bottiesBalance");
+        assertThat(account.get("id").asString()).isEqualTo("42");
+        assertThat(account.get("username").asString()).matches("user-[0-9a-f-]{36}");
+        assertThat(account.get("isAdmin").asBoolean()).isFalse();
+        assertThat(account.get("bottiesBalance").asInt()).isEqualTo(150);
+        assertThat(session.getId()).isEqualTo(id);
+        assertProblem(get(ACCOUNT, session), 401, "authentication_required");
+        assertThat(post(session, token, "application/json", LOGIN_BODY).getResponse().getStatus())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void checksRegistrationCsrfValidationAndConflicts() throws Exception {
+        assertProblem(post(REGISTER, null, null, "application/json", "{"), 403, "csrf_failed");
+        MvcResult provisional = get(TOKEN, null);
+        MockHttpSession session = session(provisional);
+        String token = json(provisional).get("token").asString();
+        assertProblem(
+                post(REGISTER, session, token, "application/json", "{"),
+                400,
+                "invalid_request_body");
+        assertProblem(
+                post(REGISTER, session, token, "text/plain", REGISTRATION_BODY),
+                415,
+                "unsupported_media_type");
+        assertField(post(REGISTER, session, token, "application/json", "[]"), "", "invalid_type");
+        assertField(post(REGISTER, session, token, "application/json", "{}"), "/email", "required");
+        assertField(
+                post(
+                        REGISTER,
+                        session,
+                        token,
+                        "application/json",
+                        REGISTRATION_BODY.replace("new@example.test", "invalid")),
+                "/email",
+                "invalid_email");
+        assertField(
+                post(
+                        REGISTER,
+                        session,
+                        token,
+                        "application/json",
+                        """
+                {"email":"new@example.test","password":3,"passwordConfirmation":"3"}
+                """),
+                "/password",
+                "invalid_type");
+        assertField(
+                post(
+                        REGISTER,
+                        session,
+                        token,
+                        "application/json",
+                        """
+                {"email":"new@example.test","password":" ","passwordConfirmation":"  "}
+                """),
+                "/passwordConfirmation",
+                "password_mismatch");
+        assertField(
+                post(
+                        REGISTER,
+                        session,
+                        token,
+                        "application/json",
+                        """
+                {"email":"new@example.test","password":" ","passwordConfirmation":" ","isAdmin":true}
+                """),
+                "/isAdmin",
+                "unknown_field");
+        verify(users, never()).saveAndFlush(any(User.class));
+        when(users.saveAndFlush(any(User.class))).thenThrow(new EmailAlreadyRegisteredException());
+        assertProblem(
+                post(REGISTER, session, token, "application/json", REGISTRATION_BODY),
+                409,
+                "email_already_registered");
+    }
+
+    @Test
+    void patchesOnlyTheSignedInAccountAndReturnsItsPersistedFields() throws Exception {
+        when(user.isAdmin()).thenReturn(false);
+        MockHttpSession session = signedInSession();
+        String token = json(get(TOKEN, session)).get("token").asString();
+        assertThat(json(get(ACCOUNT, session)).get("bottiesBalance").asInt()).isEqualTo(150);
+        assertProblem(
+                patch(session, token, "application/json", "{}"), 415, "unsupported_media_type");
+        assertProblem(patch(session, token, MERGE_PATCH, "{"), 400, "invalid_request_body");
+        assertField(patch(session, token, MERGE_PATCH, "null"), "", "invalid_type");
+        assertField(
+                patch(session, token, MERGE_PATCH, "{\"username\":null}"), "/username", "required");
+        assertField(
+                patch(session, token, MERGE_PATCH, "{\"username\":\"\"}"), "/username", "blank");
+        assertField(
+                patch(session, token, MERGE_PATCH, "{\"username\":\" \\t \"}"),
+                "/username",
+                "blank");
+        assertField(
+                patch(session, token, MERGE_PATCH, "{\"username\":42}"),
+                "/username",
+                "invalid_type");
+        assertField(
+                patch(session, token, MERGE_PATCH, "{\"id\":\"42\",\"username\":\"other\"}"),
+                "/id",
+                "unknown_field");
+        assertField(
+                patch(session, token, MERGE_PATCH, "{\"a~/b\":42}"), "/a~0~1b", "unknown_field");
+        verify(users, never()).lockById(42L);
+        assertThat(json(patch(session, token, MERGE_PATCH, "{}")).get("username").asString())
+                .isEqualTo("sample-admin");
+        doAnswer(
+                        call -> {
+                            when(user.getUsername()).thenReturn(call.getArgument(0, String.class));
+                            return null;
+                        })
+                .when(user)
+                .changeUsername(any(String.class));
+
+        MvcResult updated = patch(session, token, MERGE_PATCH, "{\"username\":\"  new name  \"}");
+        assertThat(updated.getResponse().getStatus()).isEqualTo(200);
+        assertThat(updated.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(json(updated)).isEqualTo(json(get(ACCOUNT, session)));
+        assertThat(json(updated).get("username").asString()).isEqualTo("  new name  ");
+        verify(users, times(2)).lockById(41L);
+    }
+
+    @Test
+    void checksProtectedWriteAuthenticationAndBlockedStatusBeforeCsrf() throws Exception {
+        assertProblem(patch(null, null, MERGE_PATCH, "{"), 401, "authentication_required");
+        assertProblem(post(LOGOUT, null, null, null, null), 401, "authentication_required");
+        MvcResult provisional = get(TOKEN, null);
+        MockHttpSession anonymous = session(provisional);
+        String anonymousToken = json(provisional).get("token").asString();
+        assertProblem(
+                patch(anonymous, anonymousToken, MERGE_PATCH, "{}"),
+                401,
+                "authentication_required");
+        assertProblem(
+                post(LOGOUT, anonymous, anonymousToken, null, null),
+                401,
+                "authentication_required");
+
+        MockHttpSession session = signedInSession();
+        assertProblem(patch(session, "invalid", MERGE_PATCH, "{"), 403, "csrf_failed");
+        assertProblem(post(LOGOUT, session, null, null, null), 403, "csrf_failed");
+        when(user.isBlocked()).thenReturn(true);
+        assertProblem(patch(session, null, MERGE_PATCH, "{"), 403, "access_denied");
+        assertProblem(post(LOGOUT, session, "invalid", null, null), 403, "access_denied");
+        when(users.findById(41L)).thenReturn(Optional.empty());
+        assertProblem(patch(session, null, MERGE_PATCH, "{}"), 401, "authentication_required");
+    }
+
+    @Test
+    void logoutExpiresTheCurrentSessionAndPreservesAnotherOne() throws Exception {
+        MockHttpSession first = signedInSession();
+        MockHttpSession second = signedInSession();
+        String oldId = first.getId();
+        String token = json(get(TOKEN, first)).get("token").asString();
+        MvcResult ended =
+                perform(
+                        MockMvcRequestBuilders.post("/api/v1" + LOGOUT)
+                                .secure(true)
+                                .header("X-CSRF-TOKEN", token),
+                        first);
+        var response = ended.getResponse();
+        assertThat(response.getStatus()).isEqualTo(204);
+        assertThat(response.getContentAsByteArray()).isEmpty();
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(response.getHeader("Set-Cookie"))
+                .startsWith("JSESSIONID=;")
+                .contains("Max-Age=0", "Path=/api/v1", "HttpOnly", "SameSite=Lax", "Secure")
+                .doesNotContain("Domain=");
+        assertThat(first.isInvalid()).isTrue();
+        var oldCookie = new Cookie("JSESSIONID", oldId);
+        assertProblem(
+                http.perform(MockMvcRequestBuilders.get("/api/v1" + ACCOUNT).cookie(oldCookie))
+                        .andReturn(),
+                401,
+                "authentication_required");
+        assertProblem(
+                http.perform(
+                                MockMvcRequestBuilders.post("/api/v1" + LOGOUT)
+                                        .cookie(oldCookie)
+                                        .header("X-CSRF-TOKEN", token))
+                        .andReturn(),
+                401,
+                "authentication_required");
+        assertThat(get(ACCOUNT, second).getResponse().getStatus()).isEqualTo(200);
+
+        MockHttpSession signedInAgain = signedInSession();
+        assertThat(signedInAgain.getId()).isNotEqualTo(oldId);
+        String nextToken = json(get(TOKEN, signedInAgain)).get("token").asString();
+        assertThat(
+                        post(LOGOUT, signedInAgain, nextToken, null, null)
+                                .getResponse()
+                                .getHeader("Set-Cookie"))
+                .doesNotContain("Secure");
+    }
+
+    private MockHttpSession signedInSession() throws Exception {
+        MvcResult provisional = get(TOKEN, null);
+        MvcResult login =
+                post(
+                        session(provisional),
+                        json(provisional).get("token").asString(),
+                        "application/json",
+                        LOGIN_BODY);
+        assertThat(login.getResponse().getStatus()).isEqualTo(200);
+        return session(login);
+    }
+
     private MvcResult get(String path, MockHttpSession session) throws Exception {
         return perform(MockMvcRequestBuilders.get("/api/v1" + path), session);
     }
 
     private MvcResult post(MockHttpSession session, String token, String mediaType, String body)
             throws Exception {
-        var request = MockMvcRequestBuilders.post("/api/v1" + LOGIN);
+        return post(LOGIN, session, token, mediaType, body);
+    }
+
+    private MvcResult post(
+            String path, MockHttpSession session, String token, String mediaType, String body)
+            throws Exception {
+        return write(
+                MockMvcRequestBuilders.post("/api/v1" + path), session, token, mediaType, body);
+    }
+
+    private MvcResult patch(MockHttpSession session, String token, String mediaType, String body)
+            throws Exception {
+        return write(
+                MockMvcRequestBuilders.patch("/api/v1" + ACCOUNT), session, token, mediaType, body);
+    }
+
+    private MvcResult write(
+            MockHttpServletRequestBuilder request,
+            MockHttpSession session,
+            String token,
+            String mediaType,
+            String body)
+            throws Exception {
         if (token != null) {
             request.header("X-CSRF-TOKEN", token);
         }
@@ -200,6 +577,17 @@ class AuthenticationHttpTest {
             request.content(body);
         }
         return perform(request, session);
+    }
+
+    private void assertField(MvcResult result, String pointer, String code) throws Exception {
+        assertProblem(result, 422, "validation_failed");
+        assertThat(json(result).get("errors").values())
+                .anySatisfy(
+                        issue -> {
+                            assertThat(issue.get("location").asString()).isEqualTo("body");
+                            assertThat(issue.get("pointer").asString()).isEqualTo(pointer);
+                            assertThat(issue.get("code").asString()).isEqualTo(code);
+                        });
     }
 
     private MvcResult perform(MockHttpServletRequestBuilder request, MockHttpSession session)

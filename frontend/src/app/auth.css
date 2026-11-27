@@ -29,9 +29,14 @@ body {
   margin: 0 0 1.25rem;
 }
 
-.auth-panel form {
+.auth-panel form,
+.auth-field {
   display: grid;
   gap: 0.625rem;
+}
+
+.auth-actions {
+  margin-top: 1.25rem;
 }
 
 .auth-panel input {

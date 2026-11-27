@@ -1,7 +1,11 @@
 import { useRef, useState, type SubmitEvent } from "react";
-import { signIn } from "./authApi";
+import { signIn, type Account } from "./authApi";
 
-export function SignInForm() {
+export function signedInPath(account: Account) {
+  return account.isAdmin ? "/admin" : "/account";
+}
+
+export function SignInForm({ registered = false }: { registered?: boolean }) {
   const inFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -21,7 +25,7 @@ export function SignInForm() {
       String(form.get("password")),
     );
     if (result.kind === "signed-in") {
-      window.location.assign("/admin");
+      window.location.assign(signedInPath(result.account));
       return;
     }
 
@@ -33,6 +37,7 @@ export function SignInForm() {
   return (
     <section className="auth-panel" aria-labelledby="sign-in-title">
       <h2 id="sign-in-title">Sign in</h2>
+      {registered && <p role="status">Account created. You can now sign in.</p>}
       <form onSubmit={handleSubmit} aria-busy={submitting}>
         <label htmlFor="sign-in-email">Email</label>
         <input
@@ -55,6 +60,9 @@ export function SignInForm() {
           {submitting ? "Signing in…" : "Sign in"}
         </button>
       </form>
+      <p>
+        <a href="/register">Create an account</a>
+      </p>
     </section>
   );
 }

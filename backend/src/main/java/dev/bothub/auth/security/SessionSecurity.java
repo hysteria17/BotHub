@@ -1,8 +1,10 @@
 package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
+import dev.bothub.auth.application.AccountAuthentication;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.Clock;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +16,7 @@ import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
@@ -23,6 +26,11 @@ import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
 class SessionSecurity {
+    @Bean
+    Clock accountClock() {
+        return Clock.systemUTC();
+    }
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
@@ -43,6 +51,7 @@ class SessionSecurity {
             HttpSecurity http,
             HttpSessionSecurityContextRepository securityContexts,
             HttpSessionCsrfTokenRepository csrfTokens,
+            AccountAuthentication accounts,
             ObjectMapper mapper)
             throws Exception {
         return http.securityContext(context -> context.securityContextRepository(securityContexts))
@@ -58,6 +67,7 @@ class SessionSecurity {
                         csrf ->
                                 csrf.csrfTokenRepository(csrfTokens)
                                         .csrfTokenRequestHandler(headerOnlyCsrfHandler()))
+                .addFilterBefore(new ProtectedWriteFilter(accounts, mapper), CsrfFilter.class)
                 .exceptionHandling(
                         errors ->
                                 errors.authenticationEntryPoint(
@@ -75,9 +85,11 @@ class SessionSecurity {
                 .authorizeHttpRequests(
                         auth ->
                                 auth.requestMatchers(
-                                                "/api/v1/auth/csrf-token", "/api/v1/auth/login")
+                                                "/api/v1/auth/csrf-token",
+                                                "/api/v1/auth/login",
+                                                "/api/v1/auth/register")
                                         .permitAll()
-                                        .requestMatchers("/api/v1/users/me")
+                                        .requestMatchers("/api/v1/users/me", "/api/v1/auth/logout")
                                         .authenticated()
                                         .anyRequest()
                                         .denyAll())

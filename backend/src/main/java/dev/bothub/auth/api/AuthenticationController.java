@@ -2,13 +2,22 @@ package dev.bothub.auth.api;
 
 import dev.bothub.auth.application.Account;
 import dev.bothub.auth.application.AccountAuthentication;
+import dev.bothub.auth.application.AccountEvents;
 import dev.bothub.auth.application.EmailAddress;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -16,6 +25,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,15 +35,21 @@ import tools.jackson.databind.JsonNode;
 @RestController
 @RequestMapping("/api/v1")
 class AuthenticationController {
+    static final String MERGE_PATCH_JSON = "application/merge-patch+json";
+    private static final Pattern WHITESPACE =
+            Pattern.compile("\\s*", Pattern.UNICODE_CHARACTER_CLASS);
     private final AccountAuthentication accounts;
+    private final AccountEvents events;
     private final HttpSessionSecurityContextRepository securityContexts;
     private final HttpSessionCsrfTokenRepository csrfTokens;
 
     AuthenticationController(
             AccountAuthentication accounts,
+            AccountEvents events,
             HttpSessionSecurityContextRepository securityContexts,
             HttpSessionCsrfTokenRepository csrfTokens) {
         this.accounts = accounts;
+        this.events = events;
         this.securityContexts = securityContexts;
         this.csrfTokens = csrfTokens;
     }
@@ -43,30 +59,45 @@ class AuthenticationController {
         return new CsrfResponse(token.getToken());
     }
 
+    @PostMapping(path = "/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<?> register(@RequestBody(required = false) JsonNode body) {
+        ApiProblem bodyProblem = objectBodyProblem(body);
+        if (bodyProblem != null) {
+            return bodyProblem.toResponse();
+        }
+        List<ApiProblem.FieldError> errors = new ArrayList<>();
+        String email = emailField(body, errors);
+        String password = textField(body, "password", "Password", errors);
+        String confirmation =
+                textField(body, "passwordConfirmation", "Password confirmation", errors);
+        rejectUnknownFields(body, Set.of("email", "password", "passwordConfirmation"), errors);
+        if (password != null && confirmation != null && !password.equals(confirmation)) {
+            errors.add(
+                    new ApiProblem.FieldError(
+                            "/passwordConfirmation", "password_mismatch", "Passwords must match."));
+        }
+        if (!errors.isEmpty()) {
+            return ApiProblem.validation(errors).toResponse();
+        }
+
+        Account account = accounts.register(email, password);
+        return ResponseEntity.created(URI.create("/api/v1/users/" + account.id()))
+                .body(AccountResponse.from(account));
+    }
+
     @PostMapping(path = "/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> signIn(
             @RequestBody(required = false) JsonNode body,
             HttpServletRequest request,
             HttpServletResponse response) {
-        if (body == null) {
-            return AuthenticationErrors.INVALID_BODY.toResponse();
-        }
-        if (!body.isObject()) {
-            return ApiProblem.validation(
-                            List.of(
-                                    new ApiProblem.FieldError(
-                                            "", "invalid_type", "Provide a JSON object.")))
-                    .toResponse();
+        ApiProblem bodyProblem = objectBodyProblem(body);
+        if (bodyProblem != null) {
+            return bodyProblem.toResponse();
         }
 
         List<ApiProblem.FieldError> errors = new ArrayList<>();
-        String email = textField(body, "email", "Email", errors);
+        String email = emailField(body, errors);
         String password = textField(body, "password", "Password", errors);
-        if (email != null && !EmailAddress.isValid(email)) {
-            errors.add(
-                    new ApiProblem.FieldError(
-                            "/email", "invalid_email", "Enter a valid email address."));
-        }
         if (!errors.isEmpty()) {
             return ApiProblem.validation(errors).toResponse();
         }
@@ -79,12 +110,108 @@ class AuthenticationController {
                 UsernamePasswordAuthenticationToken.authenticated(account.id(), null, List.of()));
         SecurityContextHolder.setContext(context);
         securityContexts.saveContext(context, request, response);
+        events.signedIn(account.id());
         return ResponseEntity.ok(AccountResponse.from(account));
     }
 
     @GetMapping("/users/me")
     AccountResponse currentAccount(@AuthenticationPrincipal Long userId) {
         return AccountResponse.from(accounts.currentAccount(userId));
+    }
+
+    @PatchMapping(path = "/users/me", consumes = MERGE_PATCH_JSON)
+    ResponseEntity<?> updateCurrentAccount(
+            @AuthenticationPrincipal Long userId, @RequestBody(required = false) JsonNode body) {
+        ApiProblem bodyProblem = objectBodyProblem(body);
+        if (bodyProblem != null) {
+            return bodyProblem.toResponse();
+        }
+        List<ApiProblem.FieldError> errors = new ArrayList<>();
+        rejectUnknownFields(body, Set.of("username"), errors);
+        String username = null;
+        JsonNode value = body.get("username");
+        if (value != null) {
+            if (value.isNull()) {
+                errors.add(
+                        new ApiProblem.FieldError(
+                                "/username", "required", "Username is required."));
+            } else if (!value.isString()) {
+                errors.add(
+                        new ApiProblem.FieldError(
+                                "/username", "invalid_type", "Username must be a string."));
+            } else {
+                username = value.asString();
+                if (WHITESPACE.matcher(username).matches()) {
+                    errors.add(
+                            new ApiProblem.FieldError("/username", "blank", "Enter a username."));
+                }
+            }
+        }
+        if (!errors.isEmpty()) {
+            return ApiProblem.validation(errors).toResponse();
+        }
+        return ResponseEntity.ok(
+                AccountResponse.from(
+                        accounts.updateUsername(userId, Optional.ofNullable(username))));
+    }
+
+    @PostMapping("/auth/logout")
+    ResponseEntity<Void> signOut(@AuthenticationPrincipal long userId, HttpServletRequest request) {
+        var session = request.getSession(false);
+        if (session == null) {
+            throw new AuthenticationCredentialsNotFoundException("Sign in to continue.");
+        }
+        try {
+            session.invalidate();
+        } catch (IllegalStateException ended) {
+            throw new AuthenticationCredentialsNotFoundException("Sign in to continue.", ended);
+        }
+        SecurityContextHolder.clearContext();
+        var cookie =
+                ResponseCookie.from("JSESSIONID", "")
+                        .path("/api/v1")
+                        .maxAge(Duration.ZERO)
+                        .httpOnly(true)
+                        .secure(request.isSecure())
+                        .sameSite("Lax")
+                        .build();
+        events.signedOut(userId);
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie.toString()).build();
+    }
+
+    private static ApiProblem objectBodyProblem(JsonNode body) {
+        if (body == null) {
+            return AuthenticationErrors.INVALID_BODY;
+        }
+        if (!body.isObject()) {
+            return ApiProblem.validation(
+                    List.of(
+                            new ApiProblem.FieldError(
+                                    "", "invalid_type", "Provide a JSON object.")));
+        }
+        return null;
+    }
+
+    private static String emailField(JsonNode body, List<ApiProblem.FieldError> errors) {
+        String email = textField(body, "email", "Email", errors);
+        if (email != null && !EmailAddress.isValid(email)) {
+            errors.add(
+                    new ApiProblem.FieldError(
+                            "/email", "invalid_email", "Enter a valid email address."));
+        }
+        return email;
+    }
+
+    private static void rejectUnknownFields(
+            JsonNode body, Set<String> allowed, List<ApiProblem.FieldError> errors) {
+        for (String name : body.propertyNames()) {
+            if (!allowed.contains(name)) {
+                String pointer = "/" + name.replace("~", "~0").replace("/", "~1");
+                errors.add(
+                        new ApiProblem.FieldError(
+                                pointer, "unknown_field", "This field is not accepted."));
+            }
+        }
     }
 
     private static String textField(
@@ -105,10 +232,13 @@ class AuthenticationController {
 
     record CsrfResponse(String token) {}
 
-    record AccountResponse(String id, String username, boolean isAdmin) {
+    record AccountResponse(String id, String username, boolean isAdmin, int bottiesBalance) {
         static AccountResponse from(Account account) {
             return new AccountResponse(
-                    Long.toString(account.id()), account.username(), account.admin());
+                    Long.toString(account.id()),
+                    account.username(),
+                    account.admin(),
+                    account.bottiesBalance());
         }
     }
 }

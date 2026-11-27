@@ -1,6 +1,7 @@
 # Slice 1 implementation plan for administrator sign-in
 
-**Status** — Implementation plan
+> **Completed.** All work described in this implementation plan is complete. Do not
+> refer to this file for implementation work.
 
 On a fresh local PostgreSQL database, Flyway creates the first administrator. The administrator signs in through React and reaches a protected page that can restore the account on reload. Registration, sign-out, profile editing, and recurring login rewards belong to slice 2. [Release plan](plan.md#1-sign-in-as-the-initial-administrator) · [OpenAPI contract](openapi.yaml)
 

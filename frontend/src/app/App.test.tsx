@@ -7,10 +7,24 @@ it("renders the BotHub heading", () => {
   expect(markup).toContain("<h1>BotHub</h1>");
   expect(markup).toContain('<label for="sign-in-email">Email</label>');
   expect(markup).toContain('type="password"');
+  expect(markup).toContain('href="/register"');
 });
 
-it("waits for the account before showing protected content", () => {
-  const markup = renderToStaticMarkup(<App pathname="/admin" />);
-  expect(markup).toContain('role="status"');
-  expect(markup).toContain("Checking sign-in status");
+it.each(["/admin", "/account"])(
+  "waits for the account before showing %s",
+  (pathname) => {
+    const markup = renderToStaticMarkup(<App pathname={pathname} />);
+    expect(markup).toContain('role="status"');
+    expect(markup).toContain("Checking sign-in status");
+  },
+);
+
+it("renders the registration fields and a link to sign in", () => {
+  const markup = renderToStaticMarkup(<App pathname="/register" />);
+  expect(markup).toContain('<label for="register-email">Email</label>');
+  expect(markup).toContain('<label for="register-password">Password</label>');
+  expect(markup).toContain(
+    '<label for="register-passwordConfirmation">Confirm password</label>',
+  );
+  expect(markup).toContain('href="/sign-in"');
 });

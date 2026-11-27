@@ -1,5 +1,7 @@
 package dev.bothub.auth.api;
 
+import dev.bothub.auth.application.AccountEvents;
+import dev.bothub.auth.application.EmailAlreadyRegisteredException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -22,6 +24,11 @@ class AuthenticationErrors {
                     "invalid_request_body",
                     "Invalid request body",
                     "Provide a well-formed JSON body.");
+    private final AccountEvents events;
+
+    AuthenticationErrors(AccountEvents events) {
+        this.events = events;
+    }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ApiProblem> invalidBody() {
@@ -29,12 +36,15 @@ class AuthenticationErrors {
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    ResponseEntity<ApiProblem> unsupportedMediaType() {
+    ResponseEntity<ApiProblem> unsupportedMediaType(HttpMediaTypeNotSupportedException error) {
         return ApiProblem.problem(
                         415,
                         "unsupported_media_type",
                         "Unsupported media type",
-                        "Use application/json for the request body.")
+                        error.getSupportedMediaTypes().stream()
+                                .findFirst()
+                                .map(type -> "Use " + type + " for the request body.")
+                                .orElse("Use a supported media type for the request body."))
                 .toResponse();
     }
 
@@ -54,11 +64,22 @@ class AuthenticationErrors {
 
     @ExceptionHandler(BadCredentialsException.class)
     ResponseEntity<ApiProblem> invalidCredentials() {
+        events.signInFailed();
         return ApiProblem.problem(
                         401,
                         "invalid_credentials",
                         "Sign-in failed",
                         "The email or password is incorrect.")
+                .toResponse();
+    }
+
+    @ExceptionHandler(EmailAlreadyRegisteredException.class)
+    ResponseEntity<ApiProblem> emailAlreadyRegistered() {
+        return ApiProblem.problem(
+                        409,
+                        "email_already_registered",
+                        "Email already registered",
+                        "An account with this email address already exists.")
                 .toResponse();
     }
 
@@ -76,11 +97,6 @@ class AuthenticationErrors {
     ResponseEntity<ApiProblem> internalError(RuntimeException error) {
         // Exception details can contain user input or database values.
         LOGGER.error("Authentication request failed ({})", error.getClass().getSimpleName());
-        return ApiProblem.problem(
-                        500,
-                        "internal_error",
-                        "Internal server error",
-                        "An unexpected server error occurred.")
-                .toResponse();
+        return ApiProblem.INTERNAL_ERROR.toResponse();
     }
 }

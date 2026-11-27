@@ -3,9 +3,9 @@ info:
   title: BotHub API
   version: '1.0.0'
   description: |
-    Release 1, slice 1. The browser uses the same origin as the API and sends
+    Release 1, slices 1–2. The browser uses the same origin as the API and sends
     the session cookie with API requests. Responses for these operations use
-    `Cache-Control: no-store`.
+    `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
 servers:
   - url: /api/v1
 paths:
@@ -38,6 +38,95 @@ paths:
                     description: Opaque token to send in `X-CSRF-TOKEN`.
         '500':
           $ref: '#/components/responses/InternalError'
+  /auth/register:
+    post:
+      operationId: registerAccount
+      summary: Register a regular account
+      description: |
+        Obtain a token from `GET /auth/csrf-token` before submitting the form.
+        Validate the CSRF token against the incoming browser session before
+        processing the body. An anonymous session is sufficient. Validate email
+        format without checking ownership. Enforce case-insensitive uniqueness
+        when inserting the account, including for simultaneous requests.
+
+        Create an active account with `isAdmin: false`, a randomly generated
+        public username, 150 Botties, and the server's current instant as the
+        reward timestamp. Store the account and initial reward in one transaction.
+        Registration leaves the browser session as it was. The visitor can then
+        sign in through `POST /auth/login`.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+            example:
+              email: user@example.test
+              password: example-password
+              passwordConfirmation: example-password
+      responses:
+        '201':
+          description: Account created.
+          headers:
+            Location:
+              required: true
+              description: Stable URI for the created account. Clients sign in and use `/api/v1/users/me` for account operations in this slice.
+              schema:
+                type: string
+                format: uri-reference
+                pattern: '^/api/v1/users/[1-9][0-9]*$'
+                examples: ['/api/v1/users/2']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentAccount'
+              example:
+                id: '2'
+                username: quiet-otter
+                isAdmin: false
+                bottiesBalance: 150
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '403':
+          description: A missing or invalid CSRF token or session binding produces `csrf_failed`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: An account already has this email, ignoring letter case.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /problems/email-already-registered
+                title: Email already registered
+                status: 409
+                code: email_already_registered
+                detail: An account with this email address already exists.
+        '415':
+          description: A request body with an unsupported or missing Content-Type produces `unsupported_media_type`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: |
+            Valid JSON with invalid input produces `validation_failed`.
+            Use `required` for missing or empty fields, `invalid_type` for wrong
+            types, `invalid_email` for an invalid email, and `unknown_field` for an
+            unexpected property. When both passwords are valid strings but differ,
+            use `password_mismatch` at `/passwordConfirmation`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /auth/login:
     post:
       operationId: signIn
@@ -45,9 +134,15 @@ paths:
       description: |
         Validate the CSRF token against the incoming browser session before
         checking credentials. Match email case-insensitively. Use the password
-        exactly as entered. On success, rotate the session ID, invalidate the
-        previous CSRF token, and return the authenticated account. Fetch a new
-        CSRF token before the next unsafe request.
+        exactly as entered. At successful sign-in, grant 50 Botties if the
+        server's current instant is at least 24 hours after the last reward.
+        Update the balance and reward timestamp atomically per account so that
+        concurrent sign-ins can grant at most one reward for the same eligibility
+        window. Failed sign-ins leave the balance and reward timestamp unchanged.
+
+        On success, rotate the session ID, invalidate the previous CSRF token,
+        and return the authenticated account with its resulting Bottie balance.
+        Fetch a new CSRF token before the next unsafe request.
       security:
         - browserSession: []
           csrfToken: []
@@ -71,11 +166,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CurrentAccount'
         '400':
-          description: A missing request body or malformed JSON produces `invalid_request_body`.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+          $ref: '#/components/responses/InvalidRequestBody'
         '401':
           description: An unknown email, incorrect password, or blocked account produces the same response.
           headers:
@@ -128,13 +219,47 @@ paths:
                     message: Email is required.
         '500':
           $ref: '#/components/responses/InternalError'
+  /auth/logout:
+    post:
+      operationId: signOut
+      summary: Sign out of the current browser session
+      description: |
+        Require an active account and a valid CSRF token for the authenticated
+        session. Check session authentication before CSRF. Send this request
+        without a body. Invalidate the current server-side session and its CSRF
+        token, and expire its browser cookie. Other sessions remain active.
+        A protected request using the ended session returns `401`. The browser
+        returns to the sign-in page and obtains a fresh CSRF token before the
+        next sign-in attempt.
+      security:
+        - browserSession: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Signed out.
+          headers:
+            Set-Cookie:
+              required: true
+              description: |
+                Expires the host-only `JSESSIONID` cookie with `Max-Age=0` and
+                `Path=/api/v1`. Include `HttpOnly`, `SameSite=Lax`, and `Secure`
+                over HTTPS.
+              schema:
+                type: string
+                examples: ['JSESSIONID=; Max-Age=0; Path=/api/v1; HttpOnly; SameSite=Lax']
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /users/me:
     get:
       operationId: getCurrentAccount
       summary: Get the signed-in account
       description: |
         Resolve the account from the authenticated session. Read its current
-        username, administrator flag, and blocked status from PostgreSQL.
+        username, administrator flag, Bottie balance, and blocked status from PostgreSQL.
         The protected page uses `isAdmin` from this response to decide whether
         to display the administrator view on reload.
       security:
@@ -147,26 +272,72 @@ paths:
               schema:
                 $ref: '#/components/schemas/CurrentAccount'
         '401':
-          description: The session is missing, anonymous, invalid, or expired, or its account no longer exists.
-          headers:
-            WWW-Authenticate:
-              $ref: '#/components/headers/SessionChallenge'
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-              example:
-                type: /problems/authentication-required
-                title: Authentication required
-                status: 401
-                code: authentication_required
-                detail: Sign in to continue.
+          $ref: '#/components/responses/AuthenticationRequired'
         '403':
           description: A blocked account with an existing authenticated session receives `access_denied`.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateCurrentAccount
+      summary: Change the signed-in account's public username
+      description: |
+        Resolve the target account solely from the authenticated session and
+        require that it is active. Check session authentication before CSRF.
+        A caller can change only their own username, including when signed in
+        as an administrator. There is no account selector in the request.
+
+        Apply the merge patch atomically. An omitted username preserves the
+        current value. Removing the required username with `null` fails
+        validation. Store a valid username as submitted. Different accounts
+        may share a username. The change is visible on subsequent account reads
+        and sign-ins. Concurrent valid username changes use the last committed value.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/CurrentAccountPatch'
+            example:
+              username: quiet-otter
+      responses:
+        '200':
+          description: Current account after applying the patch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentAccount'
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '415':
+          description: |
+            A request body without `Content-Type: application/merge-patch+json`
+            produces `unsupported_media_type`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: |
+            Valid JSON with invalid input produces `validation_failed`. Use
+            `invalid_type` for a non-object body. For `/username`, use `required`
+            for null, `blank` for an empty or whitespace-only string, and
+            `invalid_type` for other non-string values. Use `unknown_field` for
+            any property other than `username`, including `id`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
         '500':
           $ref: '#/components/responses/InternalError'
 components:
@@ -189,6 +360,38 @@ components:
         type: string
         const: 'Session realm="BotHub"'
   responses:
+    InvalidRequestBody:
+      description: A missing request body or malformed JSON produces `invalid_request_body`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    AuthenticationRequired:
+      description: |
+        A missing, anonymous, invalid, expired, or ended session, or a session
+        whose account no longer exists, produces `authentication_required`.
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/SessionChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/authentication-required
+            title: Authentication required
+            status: 401
+            code: authentication_required
+            detail: Sign in to continue.
+    ProtectedWriteForbidden:
+      description: |
+        An authenticated session belonging to a blocked account produces
+        `access_denied`. An active authenticated session with a missing or
+        invalid CSRF token produces `csrf_failed`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     InternalError:
       description: An unexpected server failure produces `internal_error`.
       content:
@@ -201,37 +404,73 @@ components:
       description: |
         Sets `JSESSIONID` as a host-only session cookie with `Path=/api/v1`,
         `HttpOnly`, and `SameSite=Lax`. Include `Secure` over HTTPS.
-    SignInRequest:
+    LoginEmail:
+      type: string
+      format: email
+      minLength: 1
+      maxLength: 254
+      description: Use an ASCII email address with a dotted domain and at most 64 characters before `@`. Use Punycode for internationalized domain names.
+      examples: [user@example.test]
+    RegistrationRequest:
       type: object
-      required: [email, password]
+      additionalProperties: false
+      required: [email, password, passwordConfirmation]
       properties:
         email:
-          type: string
-          format: email
-          minLength: 1
-          maxLength: 254
-          description: Use an ASCII email address with a dotted domain. Use Punycode for internationalized domain names.
-          examples: [admin@example.test]
+          $ref: '#/components/schemas/LoginEmail'
         password:
           type: string
           format: password
           minLength: 1
           writeOnly: true
+          description: Use the password exactly as entered.
+        passwordConfirmation:
+          type: string
+          format: password
+          minLength: 1
+          writeOnly: true
+          description: Must match `password` exactly. Used only to validate the request.
+    SignInRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          $ref: '#/components/schemas/LoginEmail'
+        password:
+          type: string
+          format: password
+          minLength: 1
+          writeOnly: true
+    Username:
+      type: string
+      pattern: '\S'
+      description: Public display label containing at least one non-whitespace character.
+      examples: [quiet-otter]
+    CurrentAccountPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        username:
+          $ref: '#/components/schemas/Username'
     CurrentAccount:
       type: object
-      required: [id, username, isAdmin]
+      required: [id, username, isAdmin, bottiesBalance]
       properties:
         id:
           type: string
           pattern: '^[1-9][0-9]*$'
           examples: ['1']
         username:
-          type: string
-          pattern: '\S'
-          examples: [quiet-otter]
+          $ref: '#/components/schemas/Username'
         isAdmin:
           type: boolean
           description: The current value of the account's `is_admin` flag.
+        bottiesBalance:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+          description: Current balance in whole Botties.
     Problem:
       type: object
       required: [type, title, status, code, detail]

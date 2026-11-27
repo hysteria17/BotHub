@@ -20,6 +20,9 @@ spring:
     url: jdbc:postgresql://127.0.0.1:5432/appdb
     username: app
     password: ${POSTGRES_PASSWORD}
+    hikari:
+      data-source-properties:
+        "[logServerErrorDetail]": false
   jpa:
     hibernate:
       ddl-auto: validate
@@ -33,3 +36,7 @@ spring:
         enabled: false
   flyway:
     create-schemas: false
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{36} - %msg %kvp %X%n%wEx"

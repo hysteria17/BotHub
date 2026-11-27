@@ -38,7 +38,15 @@ Keep HTTP controllers thin. Put use cases and business rules in the backend; kee
 
 **Implementation choice:** keep Spring Security for request filters, security context, and access rules. Use server-side sessions with secure, HTTP-only cookies as the default browser authentication. Custom authentication providers and JWT issuance/validation can be implemented within this setup when required; Spring Security does not prevent application-owned token logic. Keep CSRF protection enabled for state-changing cookie-authenticated requests. Add role checks from the account's `is_admin` flag and ownership checks in application services.
 
-Slice 1 uses Spring Security's salted PBKDF2 encoder for the bootstrap administrator and sign-in. This deviates from the educational password-storage exercise in the product specification. The application must remain local and use synthetic test data.
+The bootstrap administrator, registration, and sign-in share Spring Security's salted PBKDF2 encoder. This deviates from the educational password-storage exercise in the product specification. The application must remain local and use synthetic test data.
+
+Protected account operations read the current blocked flag. Protected writes check the session and account before CSRF. Sign-in rewards and username edits acquire a write lock on the same account row and commit changes before returning an account response. Sign-out invalidates the requesting session and expires its cookie.
+
+## Logging
+
+The backend logs API completions and account outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account events produced during that request. The request log uses route templates or known static routes. Registration, reward, and username change events are emitted after the transaction commits.
+
+Application log fields use internal account IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, and query strings. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email values. See the [console format settings](../README.md#backend-logs).
 
 ## API
 
@@ -62,4 +70,4 @@ Use synthetic test data in the local setup.
 
 - **Confirmed:** React, Java/Spring Boot, Hibernate, PostgreSQL, Redis cache, local Ollama with its OpenAI-compatible API, host-run frontend/backend, Compose-run PostgreSQL/Redis, and local-only use.
 - **Recommended defaults:** TypeScript/Vite, Spring Data JPA, layered feature packages, Spring Security with sessions, REST/JSON, Problem Details, and Flyway. JWT authentication can be added as application-owned logic if required.
-- **Still to define during implementation:** local observability and backups, endpoint contracts, first-administrator setup, handling blocked users with active sessions, and concurrent balance updates.
+- **Still to define during implementation:** metrics and backups, endpoint contracts for later slices, and concurrent balance updates for model requests.

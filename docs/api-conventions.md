@@ -12,6 +12,8 @@ Use [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html) in YAML. Add each
 - Use `lowerCamelCase` for JSON properties and query parameters. Use UTF-8 JSON with `application/json` for ordinary request and response bodies. Return a single resource as a JSON object and a paginated collection with the envelope below. A `204` response has no body.
 - Keep backward-compatible additions in `v1`. For example, adding an optional request field or a response field is compatible when existing behavior is preserved and clients ignore unknown response fields. Use a new major path version for breaking changes such as removing a field, changing its type, or adding a required request field.
 
+The server sets `X-Request-ID` on API responses to help correlate a response with backend logs. This opaque identifier is generated independently for each request.
+
 ## Errors and HTTP status
 
 Return [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html) as `application/problem+json` for API errors, including errors raised by authentication and request parsing. Use stable `type` URI references under `/problems/` for application-defined errors. Include `title`, `status` matching the HTTP status, a stable `code` in `snake_case`, and a safe, human-readable `detail`. Clients branch on `code` and use `detail` for display. Exclude secrets, stack traces, and raw provider responses.

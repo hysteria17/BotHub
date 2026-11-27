@@ -37,6 +37,12 @@ public record ApiProblem(
                     "csrf_failed",
                     "CSRF check failed",
                     "Refresh the sign-in page and try again.");
+    public static final ApiProblem INTERNAL_ERROR =
+            problem(
+                    500,
+                    "internal_error",
+                    "Internal server error",
+                    "An unexpected server error occurred.");
 
     public static ApiProblem problem(int status, String code, String title, String detail) {
         return new ApiProblem(

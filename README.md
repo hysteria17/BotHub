@@ -82,7 +82,17 @@ npm ci
 npm run dev
 ```
 
-Open [BotHub](http://127.0.0.1:5173) and sign in using the bootstrap email and password. The administration page restores your session on reload. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
+Open [BotHub](http://127.0.0.1:5173) to register a regular account or sign in with the bootstrap administrator credentials. The account page shows your Bottie balance and lets you edit your public username. The account and administration pages restore your session on reload and let you sign out. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
+
+### Backend logs
+
+The backend terminal shows readable text logs by default. Each API request records its method, route, status, duration in milliseconds, and request ID. The response includes the same ID in `X-Request-ID`, which you can find in the browser's Network tab and use to locate related account events. Account events cover successful registration, sign-in success and failure, daily rewards, username changes, and sign-out.
+
+To switch the backend terminal to JSON, load `.env` as usual and run this from `backend/`.
+
+```sh
+LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash mvn spring-boot:run
+```
 
 ## Development checks
 
@@ -94,9 +104,9 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs these checks on pus
 
 ### Run the PostgreSQL integration tests
 
-Use the PostgreSQL instance already running for local development. Each test creates and removes its own scratch schema in `appdb`. The configured database user needs permission to create schemas.
+Use the PostgreSQL instance already running for local development. The bootstrap tests and account tests use isolated scratch schemas in `appdb` and drop them after the tests. The configured database user needs permission to create schemas.
 
-Run the migration tests from the repository root.
+Run the migration and concurrent account tests from the repository root.
 
 ```sh
 set -a
@@ -105,5 +115,5 @@ set +a
 BOTHUB_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/appdb \
 BOTHUB_TEST_POSTGRES_USER=app \
 BOTHUB_TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
-mvn -f backend/pom.xml -Dtest=BootstrapAdministratorPostgresTest test
+mvn -f backend/pom.xml -Dtest=BootstrapAdministratorPostgresTest,AccountPostgresTest test
 ```

@@ -14,6 +14,8 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 1. Sign in as the initial administrator
 
+**Status — Completed.**
+
 **Story.** As an administrator, I can sign in using the account created during local database setup.
 
 **API contract.** [OpenAPI YAML](openapi.yaml) defines CSRF token retrieval, sign-in, and current account lookup for the protected page.
@@ -28,7 +30,13 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 2. Register, sign in, and sign out
 
+**Status — Completed.**
+
 **Stories.** As a visitor, I can create a regular account, sign in with my email and password, and sign out when I am done. As a signed-in user, I can change my public username.
+
+**API contract.** [OpenAPI YAML](openapi.yaml) defines registration, sign-out, and username editing, and extends sign-in and current-account lookup with the Bottie balance.
+
+**Implementation plan.** [Slice 2 implementation plan](slice-2-implementation-plan.md).
 
 **Acceptance criteria**
 
