@@ -49,6 +49,8 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 3. Manage models and test connections
 
+**Status — Completed.**
+
 **Story.** As an administrator, I can add, list, view, edit, and delete models for future chats. I can test a model's connection before saving its settings.
 
 **API contract.** The [OpenAPI YAML](openapi.yaml) defines model creation and listing at `/api/v1/models`, viewing, updating, and deleting at `/api/v1/models/{modelId}`, and connection testing at `/api/v1/models/test-connection`.
@@ -68,16 +70,22 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 4. Create and manage bots
 
-**Stories.** As a creator, I can create, view, edit, publish, and delete my bots. As an administrator, I can also manage bots created by other users.
+**Status — Completed.**
+
+**Stories.** As a signed-in user, I can create bots and list, view, edit, publish, and delete the bots I create. As an administrator, I can create bots and list, view, edit, publish, and delete any bot.
+
+**API contract.** The [OpenAPI YAML](openapi.yaml) defines managed bot listing and creation at `/api/v1/bots` and detail, editing, publication changes, and deletion at `/api/v1/bots/{botId}`.
+
+**Implementation plan.** [Slice 4 implementation plan](slice-4-implementation-plan.md).
 
 **Acceptance criteria**
 
-- From the bot management screen, the administrator can add a bot, find it in the list, open its details, edit it, and delete it. Changes persist in PostgreSQL and are reflected after reloading the screen.
+- Active regular users and administrators use the same bot management screen to create bots, list them, open their details, edit them, and delete them. Each new bot belongs to the signed-in account that creates it. Changes persist in PostgreSQL and appear after reloading the screen.
 - The form has fields for the name, description, meta-prompt, type, and optional greeting message. A bot can be saved with or without a greeting. An existing greeting can be edited or cleared. The API enforces the specified field lengths and case-insensitive name uniqueness. The form offers `Entertainment` and `Professional`.
 - A new bot starts unpublished. An authorized edit can publish it by updating its publication status.
-- A regular fixture account can use the same screen to create and manage its own bots. The API denies management access to other users. An administrative edit preserves ownership.
+- The management list includes only the signed-in user's own bots for a regular account and all bots for an administrator, regardless of publication status. The API also enforces this ownership rule for management detail requests, edits, publication changes, and deletions by ID. Verify that a regular user cannot perform these operations on another user's bot and that an administrator can. An administrative edit preserves ownership.
 
-**Depends on** slice 1 for sign-in and permissions. This slice introduces `bots`. Its deliverable is the bot management UI, API, and persistence.
+**Depends on** slices 1 and 2 for administrator and regular user accounts and the shared sign-in flow. This slice introduces `bots`. Its deliverable is the bot management UI, API, and persistence.
 
 ### 5. Browse and search the public bot catalog
 

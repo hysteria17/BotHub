@@ -1,9 +1,9 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.1.0'
+  version: '1.2.0'
   description: |
-    Release 1, slices 1–3. The browser uses the same origin as the API and sends
+    Release 1, slices 1–4. The browser uses the same origin as the API and sends
     the session cookie with API requests. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
 servers:
@@ -695,6 +695,260 @@ paths:
           $ref: '#/components/responses/ModelNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /bots:
+    get:
+      operationId: listManagedBots
+      summary: List bots the signed-in account can manage
+      description: |
+        Require an active signed-in account. Return only bots owned by the
+        account for regular users and every bot for administrators, regardless
+        of publication status. Apply ownership scope before sorting and
+        pagination. Reject unknown query parameters and invalid values. An
+        empty result or a page beyond the end returns `200` with empty `items`,
+        the effective page and page size, and `hasNext: false`. List items omit
+        the description, meta-prompt, and greeting.
+      security:
+        - browserSession: []
+      parameters:
+        - name: page
+          in: query
+          description: Zero-based page number.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: sort
+          in: query
+          description: |
+            Comma-separated `id` or `name` fields in priority order. Use a `-`
+            prefix for descending order. Sort IDs numerically and names
+            case-insensitively. Default to `id` ascending and append `id`
+            ascending if omitted. Reject repeated fields.
+          schema:
+            type: string
+            pattern: '^-?(id|name)(,-?(id|name))?$'
+            default: id
+          example: '-name,id'
+      responses:
+        '200':
+          description: A page of bot summaries within the account's management scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedBotPage'
+              example:
+                items: []
+                page: 0
+                pageSize: 25
+                hasNext: false
+        '400':
+          description: An unknown query parameter or invalid parameter value produces `invalid_query_parameter`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createBot
+      summary: Create an unpublished bot owned by the signed-in account
+      description: |
+        Resolve the owner from the signed-in account for both regular users
+        and administrators. Check the session and account before CSRF. The
+        server assigns `id`, `ownerId`, and `published`. A new bot starts with
+        `published: false`. Store an omitted greeting as null.
+
+        Enforce case-insensitive name uniqueness in PostgreSQL across all
+        owners and publication states, including concurrent writes. Clients
+        do not automatically retry this POST.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotCreateRequest'
+            example:
+              name: Study Partner
+              description: Helps plan a study session.
+              metaPrompt: Help the user build a study plan with short, concrete steps.
+              type: Professional
+      responses:
+        '201':
+          description: The unpublished bot was created.
+          headers:
+            Location:
+              required: true
+              description: URI for reading the created bot through the management API.
+              schema:
+                type: string
+                format: uri-reference
+                pattern: '^/api/v1/bots/[1-9][0-9]*$'
+                examples: ['/api/v1/bots/42']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedBot'
+              example:
+                id: '42'
+                ownerId: '7'
+                name: Study Partner
+                description: Helps plan a study session.
+                metaPrompt: Help the user build a study plan with short, concrete steps.
+                type: Professional
+                greetingMessage: null
+                published: false
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '409':
+          $ref: '#/components/responses/BotNameConflict'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          $ref: '#/components/responses/InvalidBotSettings'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /bots/{botId}:
+    description: |
+      Access to bot configuration requires an active account that owns the bot
+      or is an administrator. This rule applies regardless of publication status.
+    parameters:
+      - name: botId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/BotId'
+    get:
+      operationId: getManagedBot
+      summary: Get a bot's management details
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Current bot configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedBot'
+        '400':
+          $ref: '#/components/responses/InvalidBotId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateBot
+      summary: Edit a bot or change its publication status
+      description: |
+        Check the session and account before CSRF. Require ownership or
+        administrator privileges for the target bot. Preserve the stored owner
+        and ID on every update.
+
+        Apply the merge patch atomically to the current configuration. Omitted
+        fields preserve their values. An empty object returns the current
+        configuration. Use `greetingMessage: null` to clear the greeting. Use
+        `published: true` to publish or `published: false` to unpublish. Null
+        fails validation for all other writable fields.
+
+        A case-only rename of the same bot is allowed. A name that matches
+        another bot case-insensitively produces `409`. Concurrent patches
+        apply to the latest committed configuration. The last committed
+        change to a shared field takes effect. A patch applied after deletion
+        returns `404`. Clients do not automatically retry this PATCH.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/BotPatch'
+            example:
+              greetingMessage: null
+              published: true
+      responses:
+        '200':
+          description: Bot configuration after applying the patch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedBot'
+        '400':
+          description: An invalid bot ID produces `invalid_bot_id`. A missing body or malformed JSON produces `invalid_request_body`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotNameConflict'
+        '415':
+          description: |
+            A request body without `Content-Type: application/merge-patch+json`
+            produces `unsupported_media_type`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/InvalidBotSettings'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteBot
+      summary: Permanently delete a bot
+      description: |
+        Check the session and account before CSRF. Require ownership or
+        administrator privileges for the target bot. Send this request without
+        a body. Permanently remove the bot. Once deletion commits, its name
+        can be reused and subsequent management requests for its ID return
+        `404`. When slice 6 introduces conversations and messages, deleting
+        a bot also deletes its conversations and their messages.
+      security:
+        - browserSession: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Bot permanently deleted. The response has no body.
+        '400':
+          $ref: '#/components/responses/InvalidBotId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     browserSession:
@@ -825,6 +1079,70 @@ components:
                 pointer: /apiBaseUrl
                 code: invalid_url
                 message: Enter an absolute HTTP or HTTPS API base URL with a host.
+    BotReadForbidden:
+      description: A blocked account with an authenticated session receives `access_denied`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidBotId:
+      description: A bot ID outside the positive decimal BIGINT format produces `invalid_bot_id`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    BotNotFound:
+      description: |
+        A missing bot and a bot owned by someone else when requested by a
+        regular user both produce the same `bot_not_found` response.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/bot-not-found
+            title: Bot not found
+            status: 404
+            code: bot_not_found
+            detail: The requested bot is unavailable.
+    BotNameConflict:
+      description: Another bot already uses the requested name, ignoring case.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/bot-name-already-exists
+            title: Bot name already exists
+            status: 409
+            code: bot_name_already_exists
+            detail: Choose a different bot name.
+    InvalidBotSettings:
+      description: |
+        Valid JSON with invalid input produces `validation_failed`. Use
+        `invalid_type` for a non-object body or an incorrect JSON field type,
+        `required` for a missing required field on create or null for a
+        non-nullable field, and `unknown_field` for properties outside the
+        operation's request schema. Use `blank` for an empty or whitespace-only
+        name, `too_long` for text exceeding its character limit, and
+        `invalid_value` for an unsupported bot type or text containing a null
+        character or an unpaired Unicode surrogate.
+        Identify body issues by JSON Pointer. Issue messages omit submitted values.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+          example:
+            type: /problems/validation-failed
+            title: Validation failed
+            status: 422
+            code: validation_failed
+            detail: Correct the invalid fields and try again.
+            errors:
+              - location: body
+                pointer: /name
+                code: too_long
+                message: Enter a bot name with at most 100 characters.
     InternalError:
       description: An unexpected server failure produces `internal_error`.
       content:
@@ -1014,6 +1332,111 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Model'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
+    BotId:
+      type: string
+      pattern: '^[1-9][0-9]*$'
+      maxLength: 19
+      description: Positive decimal string with a numeric value at most 9223372036854775807. Clients treat it as opaque.
+      examples: ['42']
+    BotName:
+      type: string
+      pattern: '^(?=[\s\S]*\S)[^\u0000]*$'
+      maxLength: 100
+      description: Non-blank bot name, globally unique without regard to case.
+    BotDescription:
+      type: string
+      pattern: '^[^\u0000]*$'
+      maxLength: 2000
+    BotMetaPrompt:
+      type: string
+      pattern: '^[^\u0000]*$'
+      maxLength: 10000
+    BotType:
+      type: string
+      enum: [Entertainment, Professional]
+    BotGreetingMessage:
+      type: [string, 'null']
+      pattern: '^[^\u0000]*$'
+      description: Optional greeting. Null represents an absent greeting.
+    BotCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, description, metaPrompt, type]
+      properties:
+        name:
+          $ref: '#/components/schemas/BotName'
+        description:
+          $ref: '#/components/schemas/BotDescription'
+        metaPrompt:
+          $ref: '#/components/schemas/BotMetaPrompt'
+        type:
+          $ref: '#/components/schemas/BotType'
+        greetingMessage:
+          $ref: '#/components/schemas/BotGreetingMessage'
+    BotPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          $ref: '#/components/schemas/BotName'
+        description:
+          $ref: '#/components/schemas/BotDescription'
+        metaPrompt:
+          $ref: '#/components/schemas/BotMetaPrompt'
+        type:
+          $ref: '#/components/schemas/BotType'
+        greetingMessage:
+          $ref: '#/components/schemas/BotGreetingMessage'
+        published:
+          type: boolean
+    ManagedBotSummary:
+      type: object
+      required: [id, ownerId, name, type, published]
+      properties:
+        id:
+          $ref: '#/components/schemas/BotId'
+        ownerId:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          maxLength: 19
+          description: Opaque ID of the account that created the bot.
+        name:
+          $ref: '#/components/schemas/BotName'
+        type:
+          $ref: '#/components/schemas/BotType'
+        published:
+          type: boolean
+    ManagedBot:
+      allOf:
+        - $ref: '#/components/schemas/ManagedBotSummary'
+        - type: object
+          required: [description, metaPrompt, greetingMessage]
+          properties:
+            description:
+              $ref: '#/components/schemas/BotDescription'
+            metaPrompt:
+              $ref: '#/components/schemas/BotMetaPrompt'
+            greetingMessage:
+              $ref: '#/components/schemas/BotGreetingMessage'
+    ManagedBotPage:
+      type: object
+      required: [items, page, pageSize, hasNext]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManagedBotSummary'
         page:
           type: integer
           format: int32

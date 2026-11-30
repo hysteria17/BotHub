@@ -12,8 +12,14 @@ export function App({
   return (
     <main className="app">
       <h1>BotHub</h1>
-      {pathname === "/admin" || pathname === "/account" ? (
-        <ProtectedPage key={pathname} adminOnly={pathname === "/admin"} />
+      {pathname === "/admin" ||
+      pathname === "/account" ||
+      pathname === "/bots" ? (
+        <ProtectedPage
+          key={pathname}
+          adminOnly={pathname === "/admin"}
+          showBots={pathname === "/bots"}
+        />
       ) : pathname === "/register" ? (
         <RegisterForm />
       ) : (

@@ -10,7 +10,7 @@ it("renders the BotHub heading", () => {
   expect(markup).toContain('href="/register"');
 });
 
-it.each(["/admin", "/account"])(
+it.each(["/admin", "/account", "/bots"])(
   "waits for the account before showing %s",
   (pathname) => {
     const markup = renderToStaticMarkup(<App pathname={pathname} />);

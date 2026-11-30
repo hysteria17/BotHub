@@ -31,10 +31,10 @@ Users can create their own bots and select an LLM model from the available list.
 | Role | Capabilities currently defined |
 |---|---|
 | Unauthenticated visitor | Browse the chatbot catalog. |
-| User | Chat with bots; create bots; select an available LLM model when choosing a bot. |
-| Administrator | Perform CRUD operations on available LLM models; manage users and chatbots. |
+| User | Chat with bots, select an available LLM model, create bots, and list, view, edit, publish, and delete their own bots. |
+| Administrator | All user capabilities, plus managing users and LLM models and listing, viewing, editing, publishing, and deleting any bot. |
 
-Administrators can block and unblock users. Administrators have the same bot capabilities as a bot's creator (view, edit, publish, and delete). Blocked users cannot sign in or perform authenticated operations.
+Administrators can block and unblock users. Blocked users cannot sign in or perform authenticated operations.
 
 ## 4. Core concepts
 
@@ -81,10 +81,11 @@ Versions, deployment architecture, authentication method, and specific LLM provi
 - **Intentional vulnerability:** a bot that is not published remains accessible by its direct ID-based URL. This behavior is deliberate for the security-learning exercise.
 - Unpublished bots are excluded from the catalog and search results. Signed-in users can chat with another user's unpublished bot through its direct URL as part of the exercise. Detailed access rules will be defined during implementation.
 
-### Bot creator capabilities
+### Bot management
 
-- Any authenticated user can create a bot.
-- A bot's creator can view, edit, publish, and delete that bot.
+- Any active signed-in user can create a bot. The account that creates it owns it, including when the creator is an administrator.
+- Regular users can list, view, edit, publish, and delete only the bots they created. Administrators can perform those operations on every bot, regardless of ownership. These management permissions apply to both published and unpublished bots.
+- Editing a bot preserves its owner.
 - Hard-deleting a bot also deletes its conversations and messages.
 
 ### Bot data
@@ -143,7 +144,7 @@ Versions, deployment architecture, authentication method, and specific LLM provi
 - The MVP includes an administrator panel with two tabs:
   - **Users:** administrators can block and unblock users.
   - **Models:** administrators can manage LLM model records through the previously defined CRUD operations.
-- Administrators have full access to bots, with the same capabilities as the bot's creator (view, edit, publish, and delete).
+- Administrators can manage every bot through the shared [bot management workflow](#bot-management).
 - An audit trail and a separate moderation interface are not required for the MVP.
 - The hard-delete rules define data lifecycle behavior. The entry point for account deletion and the first-administrator setup will be defined during implementation.
 

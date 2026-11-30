@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from "react";
+import { BotManagement } from "../bots/BotManagement";
 import { ModelsTab } from "../models/ModelsTab";
 import {
   ApiError,
@@ -10,7 +17,13 @@ import {
   type AccountAccess,
 } from "./authApi";
 
-export function ProtectedPage({ adminOnly }: { adminOnly: boolean }) {
+export function ProtectedPage({
+  adminOnly,
+  showBots = false,
+}: {
+  adminOnly: boolean;
+  showBots?: boolean;
+}) {
   const [access, setAccess] = useState<AccountAccess>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -29,17 +42,23 @@ export function ProtectedPage({ adminOnly }: { adminOnly: boolean }) {
     return () => controller.abort();
   }, [adminOnly, attempt]);
 
+  const onDenied = useCallback(() => setAccess({ kind: "denied" }), []);
+  const onSessionEnded = useCallback(() => {
+    setAccess({ kind: "sign-in-required" });
+    window.location.replace("/sign-in");
+  }, []);
+
   return (
     <section className="auth-panel" aria-labelledby="protected-title">
-      <h2 id="protected-title">{adminOnly ? "Administration" : "Account"}</h2>
+      <h2 id="protected-title">
+        {showBots ? "Bots" : adminOnly ? "Administration" : "Account"}
+      </h2>
       <ProtectedContent
         access={access}
         adminOnly={adminOnly}
-        onDenied={() => setAccess({ kind: "denied" })}
-        onSessionEnded={() => {
-          setAccess({ kind: "sign-in-required" });
-          window.location.replace("/sign-in");
-        }}
+        showBots={showBots}
+        onDenied={onDenied}
+        onSessionEnded={onSessionEnded}
         onRetry={() => {
           setAccess({ kind: "loading" });
           setAttempt((previous) => previous + 1);
@@ -52,12 +71,14 @@ export function ProtectedPage({ adminOnly }: { adminOnly: boolean }) {
 export function ProtectedContent({
   access,
   adminOnly,
+  showBots = false,
   onRetry,
   onDenied,
   onSessionEnded,
 }: {
   access: AccountAccess;
   adminOnly: boolean;
+  showBots?: boolean;
   onRetry: () => void;
   onDenied: () => void;
   onSessionEnded: () => void;
@@ -68,6 +89,7 @@ export function ProtectedContent({
         <SignedInContent
           initialAccount={access.account}
           adminOnly={adminOnly}
+          showBots={showBots}
           onDenied={onDenied}
           onSessionEnded={onSessionEnded}
         />
@@ -105,11 +127,13 @@ export function usernameError(error: unknown) {
 function SignedInContent({
   initialAccount,
   adminOnly,
+  showBots,
   onDenied,
   onSessionEnded,
 }: {
   initialAccount: Account;
   adminOnly: boolean;
+  showBots: boolean;
   onDenied: () => void;
   onSessionEnded: () => void;
 }) {
@@ -173,7 +197,14 @@ function SignedInContent({
   return (
     <>
       <p>Signed in as {account.username}.</p>
-      {adminOnly ? (
+      <p>
+        <a href={showBots ? "/account" : "/bots"}>
+          {showBots ? "Account" : "Manage bots"}
+        </a>
+      </p>
+      {showBots ? (
+        <BotManagement onDenied={onDenied} onSessionEnded={onSessionEnded} />
+      ) : adminOnly ? (
         <>
           <p>
             <a href="/account">Account</a>

@@ -1,5 +1,6 @@
 package dev.bothub.observability;
 
+import dev.bothub.bot.api.BotRequest;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -78,6 +79,10 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         String modelRoute = ModelRequest.route(request);
         if (modelRoute != null) {
             return modelRoute;
+        }
+        String botRoute = BotRequest.route(request);
+        if (botRoute != null) {
+            return botRoute;
         }
         String path = applicationPath(request);
         return KNOWN_PATHS.contains(path) ? path : "[unmatched]";

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import dev.bothub.auth.application.EmailAlreadyRegisteredException;
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
+import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
 import jakarta.servlet.http.Cookie;
@@ -70,6 +71,7 @@ class AuthenticationHttpTest {
     @Autowired private ApiRequestLoggingFilter requestLogging;
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder passwords;
+    @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository models;
 

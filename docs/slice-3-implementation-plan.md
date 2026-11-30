@@ -1,5 +1,8 @@
 # Slice 3 implementation plan for model management
 
+> **Completed.** All work described in this implementation plan is complete. Do not
+> refer to this file for implementation work.
+
 An active administrator uses the Models tab to add, list, view, edit, and permanently delete model configurations. The administrator can test the current connection settings against local Ollama before saving. The backend records model operation outcomes through the existing logging mechanism. [Release plan](plan.md#3-manage-models-and-test-connections) · [OpenAPI contract](openapi.yaml)
 
 ## 1. Add model persistence

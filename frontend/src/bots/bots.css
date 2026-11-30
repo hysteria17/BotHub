@@ -1,0 +1,56 @@
+.bot-management {
+  margin-block: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.bot-actions,
+.bot-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.bot-list {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-list li {
+  justify-content: space-between;
+  padding-block: 0.625rem;
+  border-bottom: 1px solid #dce1e8;
+}
+
+.bot-details dt {
+  font-weight: 600;
+}
+
+.bot-details dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+}
+
+.bot-fields {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bot-fields textarea,
+.bot-fields select {
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #8592a3;
+  border-radius: 0.375rem;
+  font: inherit;
+}
+
+.bot-fields textarea {
+  resize: vertical;
+}

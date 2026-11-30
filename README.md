@@ -82,7 +82,7 @@ npm ci
 npm run dev
 ```
 
-Open [BotHub](http://127.0.0.1:5173) to register a regular account or sign in with the bootstrap administrator credentials. The account page shows your Bottie balance and lets you edit your public username. The account and administration pages restore your session on reload and let you sign out. Administrators can use the Models tab to manage provider settings and test a connection. For local Ollama, use `http://127.0.0.1:11434/v1`, the exact tag from `ollama list`, and an empty API token. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
+Open [BotHub](http://127.0.0.1:5173) to register a regular account or sign in with the bootstrap administrator credentials. The account page shows your Bottie balance and lets you edit your public username. The account, administration, and bot management pages restore your session on reload and let you sign out. Follow **Manage bots** from the account or administration page to create, edit, publish, unpublish, or delete bots. Regular users see their own bots and administrators see all bots. Administrators can use the Models tab to manage provider settings and test a connection. For local Ollama, use `http://127.0.0.1:11434/v1`, the exact tag from `ollama list`, and an empty API token. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
 
 ### Backend logs
 
@@ -104,9 +104,9 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs these checks on pus
 
 ### Run the PostgreSQL integration tests
 
-Use the PostgreSQL instance already running for local development. The bootstrap, account, and model tests use isolated scratch schemas in `appdb` and drop them after the tests. The configured database user needs permission to create schemas.
+Use the PostgreSQL instance already running for local development. The bootstrap, account, model, and bot tests use isolated scratch schemas in `appdb` and drop them after the tests. The configured database user needs permission to create schemas.
 
-Run the migration and concurrency tests from the repository root.
+Run the migration and concurrency tests from the repository root. A separate test JVM for each class releases its connection pool before the next class starts.
 
 ```sh
 set -a
@@ -115,7 +115,8 @@ set +a
 BOTHUB_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/appdb \
 BOTHUB_TEST_POSTGRES_USER=app \
 BOTHUB_TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
-mvn -f backend/pom.xml -Dtest=BootstrapAdministratorPostgresTest,AccountPostgresTest,ModelPostgresTest test
+mvn -f backend/pom.xml -DreuseForks=false \
+  -Dtest=BootstrapAdministratorPostgresTest,AccountPostgresTest,ModelPostgresTest,BotPostgresTest test
 ```
 
 Set `BOTHUB_TEST_OLLAMA_MODEL` to an installed tag before running `ModelPostgresTest` to include the connection check against the existing Ollama service. The test signs in with a fixture administrator and runs the model lifecycle through MockMvc.

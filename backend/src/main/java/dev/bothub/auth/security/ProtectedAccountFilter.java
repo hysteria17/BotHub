@@ -2,6 +2,7 @@ package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
 import dev.bothub.auth.application.AccountAuthentication;
+import dev.bothub.bot.api.BotRequest;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -39,7 +40,9 @@ final class ProtectedAccountFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !PROTECTED_WRITES.matches(request) && ModelRequest.route(request) == null;
+        return !PROTECTED_WRITES.matches(request)
+                && ModelRequest.route(request) == null
+                && BotRequest.route(request) == null;
     }
 
     @Override
@@ -54,11 +57,14 @@ final class ProtectedAccountFilter extends OncePerRequestFilter {
             return;
         }
         try {
-            if (ModelRequest.route(request) == null) {
-                accounts.currentAccount(userId);
-            } else {
+            if (ModelRequest.route(request) != null) {
                 accounts.requireAdministrator(userId);
                 ModelRequest.accountResolved(request, userId);
+            } else {
+                var account = accounts.currentAccount(userId);
+                if (BotRequest.route(request) != null) {
+                    BotRequest.accountResolved(request, account);
+                }
             }
         } catch (AuthenticationCredentialsNotFoundException error) {
             reject(request, response, ApiProblem.AUTHENTICATION_REQUIRED);

@@ -16,6 +16,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
+import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.model.application.ModelEvents;
 import dev.bothub.model.application.ModelOperationException;
 import dev.bothub.model.application.ModelOperationException.Failure;
@@ -87,6 +88,7 @@ class ModelHttpTest {
     @Autowired private FilterChainProxy securityFilters;
     @Autowired private ApiRequestLoggingFilter requestLogging;
     @Autowired private ObjectMapper mapper;
+    @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository repository;
     @MockitoBean private ModelProvider provider;

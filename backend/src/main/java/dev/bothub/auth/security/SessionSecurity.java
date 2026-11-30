@@ -2,6 +2,7 @@ package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
 import dev.bothub.auth.application.AccountAuthentication;
+import dev.bothub.bot.api.BotRequest;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -97,7 +98,10 @@ class SessionSecurity {
                                         .requestMatchers("/api/v1/users/me", "/api/v1/auth/logout")
                                         .authenticated()
                                         .requestMatchers(
-                                                request -> ModelRequest.route(request) != null)
+                                                request ->
+                                                        ModelRequest.route(request) != null
+                                                                || BotRequest.route(request)
+                                                                        != null)
                                         .authenticated()
                                         .anyRequest()
                                         .denyAll())

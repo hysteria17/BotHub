@@ -37,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
             "spring.flyway.create-schemas=true",
+            "spring.datasource.hikari.maximum-pool-size=4",
             "spring.data.redis.password=",
             "BOTHUB_BOOTSTRAP_ADMIN_EMAIL=seed@example.test",
             "BOTHUB_BOOTSTRAP_ADMIN_PASSWORD=synthetic administrator password"
