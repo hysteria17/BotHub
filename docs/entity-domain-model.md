@@ -19,7 +19,7 @@ An account that owns bots, conversations, and saved cards, and holds the user's 
 
 **Relationships:** User 1—N Bot, User 1—N Conversation, User 1—N PaymentCard.
 
-**Rules:** Password confirmation is registration input and is not persisted. Grant a later 50-Bottie reward at login only when at least 24 hours have elapsed since `last_daily_reward_at`, then update the timestamp. A blocked user cannot sign in or perform authenticated operations. Reject a model request when the balance is below its configured cost. Balance updates do not have to be atomic with saving a successful response. No balance ledger is stored. Hard-deleting a user deletes owned bots, conversations and their messages, and saved cards. Blocking a user leaves those records intact.
+**Rules:** Password confirmation is registration input and is not persisted. Grant a later 50-Bottie reward at login only when at least 24 hours have elapsed since `last_daily_reward_at`, then update the timestamp. A blocked user cannot sign in or perform authenticated operations. Chat admission compares the captured model price against the committed balance less active holds. A successful chat reply and its charge commit together, using the same account row lock as a sign-in reward. No balance ledger is stored. Hard-deleting a user deletes owned bots, conversations and their messages, and saved cards. Blocking a user leaves those records intact.
 
 ## Bots
 

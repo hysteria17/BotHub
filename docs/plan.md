@@ -136,7 +136,13 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 7. Spend Botties on successful replies
 
+**Status — Completed.**
+
 **Story.** As a signed-in user, I can see my balance and pay the configured cost when I receive a model reply.
+
+**API contract.** [OpenAPI YAML](openapi.yaml) adds `requestCostBotties` to the chat model selector and `chargedBotties` and `bottiesBalance` to a successful message response. The send returns `409 insufficient_botties` when the caller cannot cover the cost. The chat can read the committed balance from the existing `GET /api/v1/users/me` endpoint.
+
+**Implementation plan.** [Slice 7 implementation plan](slice-7-implementation-plan.md).
 
 **Acceptance criteria**
 

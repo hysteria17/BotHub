@@ -1,9 +1,9 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.4.0'
+  version: '1.5.0'
   description: |
-    Release 1, slices 1–5 and the draft API for slice 6.
+    Release 1, slices 1–7.
     The browser uses the same origin as the API and sends
     the session cookie when available. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
@@ -260,7 +260,9 @@ paths:
       summary: Get the signed-in account
       description: |
         Resolve the account from the authenticated session. Read its current
-        username, administrator flag, Bottie balance, and blocked status from PostgreSQL.
+        username, administrator flag, committed Bottie balance, and blocked
+        status from PostgreSQL. In-flight sends may hold part of the balance
+        for a later charge. The balance shown here still includes those funds.
         The protected page uses `isAdmin` from this response to decide whether
         to display the administrator view on reload.
       security:
@@ -1095,10 +1097,12 @@ paths:
       description: |
         Any active signed-in account may use this selector. Every saved model
         is selectable. Listing models does not contact providers. The response
-        exposes only the model ID and identifier. Sort by numeric ID ascending
-        before pagination. An empty or out-of-range page returns empty items
-        and `hasNext: false`. Reject unknown or repeated query parameters and
-        invalid values.
+        exposes the model ID, identifier, and configured request cost in whole
+        Botties, including zero. Each item shows the cost at the time of the
+        read. The send uses the cost captured at send acceptance. Sort by
+        numeric ID ascending before pagination. An empty or out-of-range page
+        returns empty items and `hasNext: false`. Reject unknown or repeated
+        query parameters and invalid values.
       security:
         - browserSession: []
       parameters:
@@ -1120,6 +1124,7 @@ paths:
                 items:
                   - id: '7'
                     name: gemma3:1b
+                    requestCostBotties: 5
                 page: 0
                 pageSize: 25
                 hasNext: false
@@ -1234,6 +1239,20 @@ paths:
         conversation or invoking the provider. Reads and sends for other pairs
         may proceed. PostgreSQL enforces uniqueness of the account and bot pair.
 
+        After validating the bot and effective model, capture the configured
+        cost from the same model settings used for the provider call. This
+        cost applies for the entire send, even if the model is edited or
+        deleted while the call is in progress. The client sends no price or
+        balance. Coordinate admission across all conversations of the caller.
+        Available funds are the committed balance less the costs held by the
+        caller's other accepted sends. If available funds are below the captured
+        cost, return `409 insufficient_botties` before calling the provider or
+        saving any chat changes. An exact match is sufficient. A zero-cost
+        send requires no funds, including when the account balance is zero.
+        An accepted paid send holds its cost until it commits or fails. The
+        hold does not debit the stored balance or reduce the balance shown by
+        `GET /users/me`.
+
         Commit the conversation, effective model selection, and submitted user
         message before calling the provider. Send one non-streaming
         OpenAI-compatible completion request using the saved model configuration.
@@ -1243,7 +1262,15 @@ paths:
         Take the bot prompt and provider configuration at send acceptance.
         The provider deadline is 60 seconds from before opening the connection
         through reading and validating the complete reply. A complete non-blank
-        assistant reply is saved before returning `200`.
+        assistant reply and its single Bottie deduction commit together before
+        returning `200`. The deduction uses the captured cost and the current
+        account balance, preserving concurrent credits and other committed
+        charges. The balance never becomes negative. A zero-cost reply leaves
+        the balance unchanged. Return the amount charged and the resulting
+        committed balance. For admission of other sends, convert the hold to
+        the committed charge as a single change to available funds. Release
+        the hold if the send fails. Provider errors, timeouts, bot deletion
+        before completion, and failed completion writes leave no charge.
 
         A provider failure or timeout leaves the accepted user message and
         selection committed. It adds no assistant message or error entry.
@@ -1258,10 +1285,14 @@ paths:
         unpublished. A send accepted before unpublishing may finish.
 
         Each accepted POST is a separate send. Automatic retries and
-        `Idempotency-Key` are unsupported. After an error or a lost response,
-        read the current conversation before the user submits another message.
-        A `409 chat_send_in_progress` means an earlier send may still finish.
-        Sending messages in slice 6 leaves Bottie balances unchanged.
+        `Idempotency-Key` are unsupported. If the response is lost, the send
+        may still complete and charge the account. Refresh the current
+        conversation and `GET /users/me` before the user submits another
+        message. If the earlier send is still running, those reads may precede
+        its completion. A `409 chat_send_in_progress` means an earlier send
+        may still finish. Use the balance in a successful send response to
+        update the chat display. Use `GET /users/me` to refresh the current
+        balance after reopening chat or when reconciling overlapping sends.
       security:
         - browserSession: []
           csrfToken: []
@@ -1276,7 +1307,7 @@ paths:
               modelId: '7'
       responses:
         '200':
-          description: The result of the completed send, with the current conversation and the two committed messages.
+          description: The completed send with the current conversation, both committed messages, the charge, and the resulting balance.
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -1305,6 +1336,8 @@ paths:
                   modelId: '7'
                   modelName: gemma3:1b
                   createdAt: '2026-01-01T12:00:02Z'
+                chargedBotties: 5
+                bottiesBalance: 145
         '400':
           description: An invalid bot ID produces `invalid_bot_id`, a query parameter produces `invalid_query_parameter`, and a missing body or malformed JSON produces `invalid_request_body`.
           content:
@@ -1390,13 +1423,25 @@ components:
         account and bot. `model_selection_required` means the request omitted
         `modelId` and the conversation has no selected model or does not exist.
         `model_unavailable` means the explicitly supplied model ID has no
-        matching saved model at acceptance. Refresh the selector and choose
-        an available model. These responses commit no changes and make no
-        provider call for the rejected request.
+        matching saved model at acceptance. For model-selection conflicts,
+        refresh the selector and choose an available model.
+        `insufficient_botties` means the selected model's cost exceeds the
+        caller's available funds, taking any other in-flight sends into
+        account. The caller can choose a cheaper model or refresh the account
+        balance and wait for a pending send to finish. These responses commit
+        no changes and make no provider call for the rejected request.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+          examples:
+            insufficientBotties:
+              value:
+                type: /problems/insufficient-botties
+                title: Insufficient Botties
+                status: 409
+                code: insufficient_botties
+                detail: There are not enough Botties available for the selected model.
     InvalidChatSend:
       description: |
         Valid JSON with invalid input produces `validation_failed`. Identify
@@ -1661,12 +1706,14 @@ components:
               type: array
               items:
                 type: object
-                required: [id, name]
+                required: [id, name, requestCostBotties]
                 properties:
                   id:
                     $ref: '#/components/schemas/ModelId'
                   name:
                     $ref: '#/components/schemas/ModelName'
+                  requestCostBotties:
+                    $ref: '#/components/schemas/ModelRequestCost'
     ChatResourceId:
       type: string
       pattern: '^[1-9][0-9]*$'
@@ -1765,7 +1812,7 @@ components:
           description: Supply a selectable model ID to set or change the selection. Omit to keep the saved selection.
     ChatSendResult:
       type: object
-      required: [conversation, userMessage, assistantMessage]
+      required: [conversation, userMessage, assistantMessage, chargedBotties, bottiesBalance]
       properties:
         conversation:
           $ref: '#/components/schemas/ChatConversation'
@@ -1773,6 +1820,12 @@ components:
           $ref: '#/components/schemas/ChatUserMessage'
         assistantMessage:
           $ref: '#/components/schemas/ChatAssistantMessage'
+        chargedBotties:
+          $ref: '#/components/schemas/ModelRequestCost'
+          description: Cost captured at acceptance and charged once for this reply, in whole Botties.
+        bottiesBalance:
+          $ref: '#/components/schemas/BottiesBalance'
+          description: Committed account balance after applying this send's charge, including funds held by other in-flight sends.
     SessionCookie:
       type: string
       description: |
@@ -1840,11 +1893,13 @@ components:
           type: boolean
           description: The current value of the account's `is_admin` flag.
         bottiesBalance:
-          type: integer
-          format: int32
-          minimum: 0
-          maximum: 2147483647
-          description: Current balance in whole Botties.
+          $ref: '#/components/schemas/BottiesBalance'
+    BottiesBalance:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 2147483647
+      description: Committed account balance in whole Botties.
     ModelApiBaseUrl:
       type: string
       format: uri

@@ -31,8 +31,16 @@ const bot = {
   author: "Test",
 };
 const endpoint = `/api/v1/bots/${botId}/conversations/current`;
-const model = { id: "9007199254741001", name: "local:one" };
-const another = { id: "9007199254741002", name: "local:two" };
+const model = {
+  id: "9007199254741001",
+  name: "local:one",
+  requestCostBotties: 5,
+};
+const another = {
+  id: "9007199254741002",
+  name: "local:two",
+  requestCostBotties: 0,
+};
 
 function elements(node: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
@@ -90,17 +98,19 @@ function problem(status: number, code: string) {
 }
 
 function fetchChat({
+  readAccount = () => Response.json(account),
   readHistory = () => history(),
   readModels = () => Response.json(page([model])),
   send = async () => Response.error(),
 }: {
+  readAccount?: () => Response;
   readHistory?: (page: number) => Response;
   readModels?: (page: number) => Response;
   send?: (options?: RequestInit) => Promise<Response>;
 } = {}) {
   let csrf = 0;
   const mock = vi.fn<typeof fetch>(async (url, options) => {
-    if (url === "/api/v1/users/me") return Response.json(account);
+    if (url === "/api/v1/users/me") return readAccount();
     if (url === `/api/v1/catalog/bots/${botId}`) return Response.json(bot);
     if (url === "/api/v1/auth/csrf-token")
       return Response.json({ token: `csrf-${++csrf}` });
@@ -218,6 +228,8 @@ it("restores all pages and the saved selection, and sends a model switch", async
       conversation: conversation(another.id),
       userMessage: message("9007199254740998", "  follow-up\n"),
       assistantMessage: message("9007199254740999", "New reply", another),
+      chargedBotties: 0,
+      bottiesBalance: 140,
     }),
   );
   const fetchMock = fetchChat({
@@ -237,6 +249,9 @@ it("restores all pages and the saved selection, and sends a model switch", async
   );
   expect(markup).toContain("&lt;script&gt;plain text&lt;/script&gt;");
   expect(markup).toContain("<strong>local:one</strong>");
+  expect(markup).toContain("Bottie balance: 150");
+  expect(markup).toContain("local:one (5 Botties)");
+  expect(markup).toContain("local:two (0 Botties)");
   expect(control(tree, "select").value).toBe(model.id);
   expect(fetchMock.mock.calls.map(([url]) => url)).toContain(
     "/api/v1/chat-models?page=1",
@@ -252,7 +267,9 @@ it("restores all pages and the saved selection, and sends a model switch", async
       body: JSON.stringify({ content: "  follow-up\n", modelId: another.id }),
     }),
   );
-  expect(renderToStaticMarkup(view.render())).toContain("New reply");
+  const completed = renderToStaticMarkup(view.render());
+  expect(completed).toContain("New reply");
+  expect(completed).toContain("Bottie balance: 140");
   expect(control(view.render(), "textarea").value).toBe("");
 });
 
@@ -280,6 +297,8 @@ it("requires a model for a new chat and prevents duplicate local submissions whi
       conversation: conversation(model.id),
       userMessage: message("1", "Hello"),
       assistantMessage: message("2", "World", model),
+      chargedBotties: 5,
+      bottiesBalance: 145,
     }),
   );
   await pending;
@@ -304,11 +323,14 @@ it.each([
   "reloads history after $feedback without automatically resending",
   async ({ status, code, feedback, draft }) => {
     let reads = 0;
+    let accountReads = 0;
     const send = vi.fn(async () => {
       if (status === 0) throw new TypeError("network lost");
       return problem(status, code);
     });
     fetchChat({
+      readAccount: () =>
+        Response.json({ ...account, bottiesBalance: 150 - 5 * accountReads++ }),
       readHistory: () =>
         ++reads === 1
           ? history()
@@ -322,15 +344,51 @@ it.each([
     await settle();
     expect(renderToStaticMarkup(view.render())).toContain(feedback);
     expect(renderToStaticMarkup(view.render())).toContain("Saved user text");
+    expect(renderToStaticMarkup(view.render())).toContain(
+      "Bottie balance: 145",
+    );
     expect(control(view.render(), "textarea").value).toBe(draft);
     expect(reads).toBe(2);
     control(view.render(), "button", "Refresh chat").onClick!();
     view.render();
     await settle();
     expect(reads).toBe(3);
+    expect(accountReads).toBe(3);
+    expect(renderToStaticMarkup(view.render())).toContain(
+      "Bottie balance: 140",
+    );
     expect(send).toHaveBeenCalledTimes(1);
   },
 );
+
+it("keeps the draft after insufficient funds and lets the user choose a free model", async () => {
+  let accountReads = 0;
+  const send = vi.fn(async () => problem(409, "insufficient_botties"));
+  const fetchMock = fetchChat({
+    readAccount: () =>
+      Response.json({
+        ...account,
+        bottiesBalance: accountReads++ === 0 ? 150 : 0,
+      }),
+    readModels: () => Response.json(page([model, another])),
+    send,
+  });
+  const view = await readyChat();
+  enter(view, "Keep this", model.id);
+  await submit(view);
+  view.render();
+  await settle();
+  const recovered = renderToStaticMarkup(view.render());
+  expect(recovered).toContain("There are not enough Botties");
+  expect(recovered).toContain("Bottie balance: 0");
+  expect(control(view.render(), "textarea").value).toBe("Keep this");
+  control(view.render(), "select").onChange!({ target: { value: another.id } });
+  expect(control(view.render(), "button", "Send").disabled).toBe(false);
+  expect(
+    fetchMock.mock.calls.filter(([, options]) => options?.method === "POST"),
+  ).toHaveLength(1);
+  expect(send).toHaveBeenCalledTimes(1);
+});
 
 it("refreshes a deleted model and keeps the draft for an explicit new selection", async () => {
   const send = vi.fn(async () => problem(409, "model_unavailable"));
@@ -362,6 +420,8 @@ it("shows a committed reply even when its model was deleted during the send", as
       conversation: conversation(null),
       userMessage: message("1", "Hello"),
       assistantMessage: assistant,
+      chargedBotties: 5,
+      bottiesBalance: 145,
     }),
   );
   fetchChat({ readModels: () => Response.json(page([model, another])), send });

@@ -6,7 +6,7 @@ import java.util.List;
 public final class ChatView {
     private ChatView() {}
 
-    public record ModelOption(String id, String name) {}
+    public record ModelOption(String id, String name, int requestCostBotties) {}
 
     public record Conversation(String id, String botId, String modelId) {}
 
@@ -23,5 +23,9 @@ public final class ChatView {
     public record History(Conversation conversation, Page<Message> messages) {}
 
     public record SendResult(
-            Conversation conversation, Message userMessage, Message assistantMessage) {}
+            Conversation conversation,
+            Message userMessage,
+            Message assistantMessage,
+            int chargedBotties,
+            int bottiesBalance) {}
 }

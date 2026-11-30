@@ -56,13 +56,15 @@ Publishing, unpublishing, deleting a published bot, or changing its public name 
 
 ## Basic chat
 
-An active account can open a published bot’s chat and select any saved model. The selector exposes model IDs and names. Chat history belongs to the requesting account, including for administrators. A read uses a PostgreSQL repeatable-read snapshot for publication, the saved model selection, and the requested history page. An empty read creates no records.
+An active account can open a published bot’s chat and select any saved model. The selector exposes model IDs, names, and prices in whole Botties. Chat history belongs to the requesting account, including for administrators. A read uses a PostgreSQL repeatable-read snapshot for publication, the saved model selection, and the requested history page. An empty read creates no records.
 
-The local backend uses an in-memory send slot per account and bot, and PostgreSQL enforces one conversation per pair. A short acceptance transaction takes shared locks on the bot and model while it captures the system prompt and provider connection, reads earlier messages by numeric ID, and saves the user message and selection. After commit, the synchronous provider call uses the captured context and runs outside the transaction. The 60-second deadline covers the response body and validation. A second short transaction saves a valid assistant reply before the API reports success. A provider error or timeout leaves the accepted user message and selection saved. Bottie charging begins in slice 7.
+The local backend uses an in-memory send slot per account and bot, and PostgreSQL enforces one conversation per pair. Admission and completion share an in-memory coordinator per account across bots. Both transactions first lock the account row used for sign-in rewards. Admission then takes shared locks on the bot and model, captures the system prompt and provider settings including the price, and checks the committed balance less any outstanding holds. It saves the user message and selection only if the account can cover the price. The backend records the temporary hold before releasing the coordinator. Account reads show the committed balance, including amounts held for active sends.
+
+The synchronous provider call uses the captured context and runs outside the transaction and account coordinator. The 60-second deadline covers the response body and validation. A second short transaction saves a valid assistant reply and deducts the captured price from the current balance. The coordinator releases the hold before another send can check its available funds. Provider errors and timeouts preserve the accepted user message and selection, release the hold, and leave the balance unchanged. A failed completion rolls back both the reply and the deduction. PostgreSQL retains the committed balance across restarts, and the process holds only active sends.
 
 Deleting a model clears live references through the foreign keys while preserving recorded assistant model names. An in-flight reply can still commit with its original model name and a cleared reference. Deleting a bot cascades to its chat histories. Unpublishing hides its chats while allowing accepted sends to finish.
 
-The chat page follows pagination for both history and models. It reloads history after unsuccessful sends and leaves subsequent submissions to the user. A chat sign-in redirect carries the local chat path through sign-in and registration.
+The chat page follows pagination for both history and models. It updates the displayed balance from the successful send response and reloads the current account and history after unsuccessful sends or an explicit refresh. Subsequent submissions require user action. A chat sign-in redirect carries the local chat path through sign-in and registration.
 
 ## Logging
 
@@ -92,4 +94,4 @@ Use synthetic test data in the local setup.
 
 - **Confirmed:** React, Java/Spring Boot, Hibernate, PostgreSQL, Redis cache, local Ollama with its OpenAI-compatible API, host-run frontend/backend, Compose-run PostgreSQL/Redis, and local-only use.
 - **Recommended defaults:** TypeScript/Vite, Spring Data JPA, layered feature packages, Spring Security with sessions, REST/JSON, Problem Details, and Flyway. JWT authentication can be added as application-owned logic if required.
-- **Still to define during implementation:** metrics and backups, endpoint contracts for later slices, and concurrent balance updates for model requests.
+- **Still to define during implementation:** metrics, backups, and endpoint contracts for later workflows.

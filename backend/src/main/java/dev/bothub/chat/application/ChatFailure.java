@@ -5,7 +5,8 @@ public final class ChatFailure extends RuntimeException {
         BOT_NOT_FOUND,
         SEND_IN_PROGRESS,
         MODEL_SELECTION_REQUIRED,
-        MODEL_UNAVAILABLE
+        MODEL_UNAVAILABLE,
+        INSUFFICIENT_BOTTIES
     }
 
     private final Reason reason;

@@ -12,10 +12,16 @@ public interface ModelRepository extends JpaRepository<Model, Long>, ModelPages 
         Long getId();
 
         String getName();
+
+        int getRequestCostBotties();
     }
 
     @Query(
-            value = "SELECT id, name FROM {h-schema}models ORDER BY id LIMIT :limit OFFSET :offset",
+            value =
+                    """
+                    SELECT id, name, request_cost_botties AS "requestCostBotties"
+                    FROM {h-schema}models ORDER BY id LIMIT :limit OFFSET :offset
+                    """,
             nativeQuery = true)
     List<ChatOption> findChatPage(int limit, long offset);
 

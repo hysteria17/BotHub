@@ -38,5 +38,16 @@ export function useAccountSession(
     window.location.replace(signInLocation);
   }, [signInLocation]);
 
-  return { session, retry, updateAccount, endSession };
+  const updateBalance = useCallback(
+    (accountId: string, bottiesBalance: number) => {
+      setSession((current) =>
+        current.kind === "allowed" && current.account.id === accountId
+          ? { kind: "allowed", account: { ...current.account, bottiesBalance } }
+          : current,
+      );
+    },
+    [],
+  );
+
+  return { session, retry, updateAccount, updateBalance, endSession };
 }

@@ -11,6 +11,7 @@ interface Page<T> {
 export interface ChatModel {
   id: string;
   name: string;
+  requestCostBotties: number;
 }
 
 interface Conversation {
@@ -37,6 +38,8 @@ interface SendResult {
   conversation: Conversation;
   userMessage: ChatMessage;
   assistantMessage: ChatMessage;
+  chargedBotties: number;
+  bottiesBalance: number;
 }
 
 export interface ChatData {

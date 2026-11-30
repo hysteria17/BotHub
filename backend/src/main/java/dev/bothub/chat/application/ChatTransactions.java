@@ -1,5 +1,7 @@
 package dev.bothub.chat.application;
 
+import dev.bothub.auth.persistence.User;
+import dev.bothub.auth.persistence.UserRepository;
 import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.chat.application.ChatFailure.Reason;
 import dev.bothub.chat.domain.ChatView;
@@ -13,22 +15,27 @@ import dev.bothub.model.domain.ModelSettings.Connection;
 import dev.bothub.model.persistence.ModelRepository;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ChatTransactions {
+    private final UserRepository users;
     private final BotRepository bots;
     private final ModelRepository models;
     private final ConversationRepository conversations;
     private final ChatMessageRepository messages;
 
     ChatTransactions(
+            UserRepository users,
             BotRepository bots,
             ModelRepository models,
             ConversationRepository conversations,
             ChatMessageRepository messages) {
+        this.users = users;
         this.bots = bots;
         this.models = models;
         this.conversations = conversations;
@@ -40,7 +47,12 @@ public class ChatTransactions {
         var rows = models.findChatPage(query.pageSize() + 1, query.offset());
         return page(
                 rows.stream()
-                        .map(row -> new ChatView.ModelOption(row.getId().toString(), row.getName()))
+                        .map(
+                                row ->
+                                        new ChatView.ModelOption(
+                                                row.getId().toString(),
+                                                row.getName(),
+                                                row.getRequestCostBotties()))
                         .toList(),
                 query);
     }
@@ -60,7 +72,11 @@ public class ChatTransactions {
     }
 
     @Transactional
-    public Accepted accept(long userId, long botId, Long modelId, String content) {
+    public Accepted accept(long userId, long botId, Long modelId, String content, int heldBotties) {
+        var user = lockAccount(userId);
+        if (user.isBlocked()) {
+            throw new AccessDeniedException("Access is denied.");
+        }
         var bot = bots.lockForChat(botId).orElseThrow(() -> new ChatFailure(Reason.BOT_NOT_FOUND));
         var settings = bot.settings();
         if (!settings.published()) {
@@ -82,6 +98,12 @@ public class ChatTransactions {
                                                         ? Reason.MODEL_SELECTION_REQUIRED
                                                         : Reason.MODEL_UNAVAILABLE));
 
+        var modelSettings = model.settings();
+        int cost = modelSettings.requestCostBotties();
+        if (cost > user.getBottiesBalance() - heldBotties) {
+            throw new ChatFailure(Reason.INSUFFICIENT_BOTTIES);
+        }
+
         var conversation = stored.orElseGet(() -> new Conversation(userId, botId));
         conversation.selectModel(effectiveId);
         if (stored.isEmpty()) {
@@ -99,14 +121,16 @@ public class ChatTransactions {
                 botId,
                 conversation.id(),
                 effectiveId,
-                model.settings().connection(),
+                cost,
+                modelSettings.connection(),
                 List.copyOf(context),
                 userMessage);
     }
 
     @Transactional
-    public ChatView.SendResult complete(Accepted accepted, String reply) {
-        // Use the same bot/model lock order as acceptance before reading the conversation.
+    public ChatView.SendResult complete(long userId, Accepted accepted, String reply) {
+        // Keep the same account, bot, and model lock order as acceptance.
+        var user = lockAccount(userId);
         bots.lockForChat(accepted.botId()).orElseThrow(() -> new ChatFailure(Reason.BOT_NOT_FOUND));
         Long modelId =
                 models.lockForChat(accepted.modelId()).isPresent() ? accepted.modelId() : null;
@@ -118,8 +142,23 @@ public class ChatTransactions {
                 messages.save(
                         ChatMessage.assistant(
                                 conversation.id(), reply, modelId, accepted.connection().name()));
+        if (accepted.cost() > 0) {
+            user.spendBotties(accepted.cost());
+        }
         return new ChatView.SendResult(
-                conversation.view(), accepted.userMessage(), assistant.view());
+                conversation.view(),
+                accepted.userMessage(),
+                assistant.view(),
+                accepted.cost(),
+                user.getBottiesBalance());
+    }
+
+    private User lockAccount(long userId) {
+        return users.lockById(userId)
+                .orElseThrow(
+                        () ->
+                                new AuthenticationCredentialsNotFoundException(
+                                        "Sign in to continue."));
     }
 
     private static <T> ChatView.Page<T> page(List<T> rows, CollectionQuery<?> query) {
@@ -134,6 +173,7 @@ public class ChatTransactions {
             long botId,
             long conversationId,
             long modelId,
+            int cost,
             Connection connection,
             List<Message> context,
             ChatView.Message userMessage) {}

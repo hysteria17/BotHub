@@ -15,6 +15,7 @@ import dev.bothub.auth.application.Account;
 import dev.bothub.auth.application.AccountAuthentication;
 import dev.bothub.auth.persistence.UserRepository;
 import dev.bothub.bot.persistence.BotRepository;
+import dev.bothub.chat.application.ChatFailure;
 import dev.bothub.chat.application.ChatSender;
 import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.chat.domain.ChatView;
@@ -116,12 +117,14 @@ class ChatHttpTest {
                         new ChatView.Page<>(
                                 List.of(
                                         new ChatView.ModelOption(
-                                                "9007199254740993", "local:model")),
+                                                "9007199254740993", "local:model", 5)),
                                 0,
                                 25,
                                 false));
         var model = json(http.perform(get(MODELS).session(owner)).andReturn()).get("items").get(0);
-        assertThat(model.propertyNames()).containsExactlyInAnyOrder("id", "name");
+        assertThat(model.propertyNames())
+                .containsExactlyInAnyOrder("id", "name", "requestCostBotties");
+        assertThat(model.get("requestCostBotties").asInt()).isEqualTo(5);
 
         when(chats.history(anyLong(), eq(42L), any()))
                 .thenAnswer(
@@ -226,6 +229,30 @@ class ChatHttpTest {
                     status == 502 ? "model_provider_error" : "model_provider_timeout");
             assertThat(response.getResponse().getContentAsString()).doesNotContain("test");
         }
+    }
+
+    @Test
+    void returnsTheChargeAndBalanceOrAnInsufficientFundsConflict() throws Exception {
+        var insufficient = org.mockito.Mockito.mock(ChatFailure.class);
+        when(insufficient.reason()).thenReturn(ChatFailure.Reason.INSUFFICIENT_BOTTIES);
+        var conversation = new ChatView.Conversation("21", "42", "7");
+        var now = java.time.Instant.parse("2026-01-01T12:00:00Z");
+        var user = new ChatView.Message("1", "user", "Question", null, null, now);
+        var assistant = new ChatView.Message("2", "assistant", "Reply", "7", "local:model", now);
+        when(sender.send(1L, 42L, 7L, "Question"))
+                .thenReturn(new ChatView.SendResult(conversation, user, assistant, 5, 145))
+                .thenThrow(insufficient);
+        String body =
+                """
+                {"content":"Question","modelId":"7"}
+                """;
+        var sent = send(post(SEND).contentType(JSON).content(body));
+        assertThat(sent.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json(sent).get("chargedBotties").asInt()).isEqualTo(5);
+        assertThat(json(sent).get("bottiesBalance").asInt()).isEqualTo(145);
+        var denied = send(post(SEND).contentType(JSON).content(body));
+        problem(denied, 409, "insufficient_botties");
+        assertThat(json(denied).get("type").asString()).isEqualTo("/problems/insufficient-botties");
     }
 
     private MvcResult send(MockHttpServletRequestBuilder request) throws Exception {

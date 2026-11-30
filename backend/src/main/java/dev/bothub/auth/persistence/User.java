@@ -71,6 +71,13 @@ public class User {
         lastDailyRewardAt = rewardAt;
     }
 
+    public void spendBotties(int amount) {
+        if (amount < 0 || amount > bottiesBalance) {
+            throw new IllegalArgumentException("Invalid Bottie charge for the current balance.");
+        }
+        bottiesBalance -= amount;
+    }
+
     public void changeUsername(String username) {
         this.username = username;
     }

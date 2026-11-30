@@ -53,6 +53,12 @@ class ChatErrors {
                                     "model_unavailable",
                                     "Model unavailable",
                                     "The selected model is no longer available.");
+                    case INSUFFICIENT_BOTTIES ->
+                            ApiProblem.problem(
+                                    409,
+                                    "insufficient_botties",
+                                    "Insufficient Botties",
+                                    "There are not enough Botties available for the selected model.");
                 })
                 .toResponse();
     }

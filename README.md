@@ -84,7 +84,7 @@ npm run dev
 
 Open [BotHub](http://127.0.0.1:5173) to browse published bots. The **BotHub home** link opens the catalog from any page. The shared header shows **Sign in** to visitors and **Account**, **My Bots**, and **Sign out** to signed-in users. Administrators also get **Administration**. From the sign-in page, you can register a regular account or sign in with the bootstrap administrator credentials. The account page shows your Bottie balance and lets you edit your public username. Open **My Bots** to create, edit, publish, unpublish, or delete your bots. Administrators can switch to **All bots** from that page. **Administration** opens the saved model list. Use **Add model** to create a configuration or **Edit** to update one and test its connection. For local Ollama, use `http://127.0.0.1:11434/v1`, the exact tag from `ollama list`, and an empty API token. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
 
-From a published bot’s detail page, choose **Start chat**. Sign in if prompted, select a model, and send a message. Reopen the same chat to recover its messages and saved model. If the saved model was removed, choose an available model before sending again. After an interrupted send, review the refreshed history before submitting another message. **Refresh chat** checks for a reply from a send that may still be running.
+From a published bot’s detail page, choose **Start chat**. Sign in if prompted, check your Bottie balance and each model’s price, then select a model and send a message. A saved reply deducts its price once and updates the displayed balance. If the chat reports insufficient Botties, choose a cheaper model or refresh after another send completes. Reopen the same chat to recover its messages and saved model. If the saved model was removed, choose an available model before sending again. After an interrupted send, use **Refresh chat** to check both the history and balance before submitting another message.
 
 ### Backend logs
 
@@ -121,7 +121,7 @@ mvn -f backend/pom.xml -DreuseForks=false \
   -Dtest=BootstrapAdministratorPostgresTest,AccountPostgresTest,ModelPostgresTest,BotPostgresTest,ChatPostgresTest test
 ```
 
-Export `BOTHUB_TEST_OLLAMA_MODEL` with an installed tag from `ollama list` before running the tests to exercise the existing Ollama service. `ModelPostgresTest` checks the administrator’s connection test and model lifecycle through MockMvc. `ChatPostgresTest` uses a synthetic published bot, a fixture account, and a zero-cost model to send two messages through MockMvc and the real provider client. It then reopens the chat and checks the message order, saved model, and Bottie balance. The remaining chat integration cases use a stub provider.
+Export `BOTHUB_TEST_OLLAMA_MODEL` with an installed tag from `ollama list` before running the tests to exercise the existing Ollama service. `ModelPostgresTest` checks the administrator’s connection test and model lifecycle through MockMvc. `ChatPostgresTest` checks the paid release flow in process, from model setup and bot publication through catalog search, registration, and two 5-Bottie replies. It verifies both charges, the saved model and reopened history, and sign-out. The remaining chat integration cases use a stub provider.
 
 ### Run the Redis catalog integration test
 

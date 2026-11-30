@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import dev.bothub.auth.persistence.User;
@@ -54,6 +55,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
@@ -72,7 +74,7 @@ class ChatPostgresTest {
     private static final String JDBC_URL = System.getenv("BOTHUB_TEST_JDBC_URL");
     private static final String DATABASE_USER = System.getenv("BOTHUB_TEST_POSTGRES_USER");
     private static final String DATABASE_PASSWORD = System.getenv("BOTHUB_TEST_POSTGRES_PASSWORD");
-    private static final String SCHEMA = "slice6_" + UUID.randomUUID().toString().replace("-", "");
+    private static final String SCHEMA = "chat_" + UUID.randomUUID().toString().replace("-", "");
     private static final String API = "/api/v1";
     private static final String CSRF = API + "/auth/csrf-token";
     private static final String ACCOUNT = API + "/users/me";
@@ -145,7 +147,8 @@ class ChatPostgresTest {
         assertThat(firstPage.get("items").get(0).get("id").asString())
                 .isEqualTo(Long.toString(model));
         assertThat(firstPage.get("items").get(0).propertyNames())
-                .containsExactlyInAnyOrder("id", "name");
+                .containsExactlyInAnyOrder("id", "name", "requestCostBotties");
+        assertThat(firstPage.get("items").get(0).get("requestCostBotties").asInt()).isEqualTo(15);
         var modelPage =
                 json(
                         http.perform(
@@ -156,6 +159,7 @@ class ChatPostgresTest {
                                 .andReturn());
         assertThat(modelPage.get("items").get(0).get("id").asString())
                 .isEqualTo(Long.toString(secondModel));
+        assertThat(modelPage.get("items").get(0).get("requestCostBotties").asInt()).isEqualTo(9);
         assertThat(modelPage.get("hasNext").asBoolean()).isFalse();
 
         assertThat(history(ownerSession, bot).get("conversation").isNull()).isTrue();
@@ -191,7 +195,7 @@ class ChatPostgresTest {
             assertThat(history(outsider, bot).get("messages").get("items").size()).isEqualTo(2);
         }
         assertThat(history(ownerSession, bot).get("messages").get("items").size()).isEqualTo(4);
-        assertThat(balance(ownerSession)).isEqualTo(150);
+        assertThat(balance(ownerSession)).isEqualTo(120);
     }
 
     @Test
@@ -208,6 +212,28 @@ class ChatPostgresTest {
     }
 
     @Test
+    void chargesPaidRepliesAndAllowsFreeRepliesAtZeroBalance() throws Exception {
+        long paid = fixtureModel(unique("paid"), FAKE_PROVIDER, "", 5);
+        long exact = fixtureModel(unique("exact"), FAKE_PROVIDER, "", 145);
+        long free = fixtureModel(unique("free"), FAKE_PROVIDER, "", 0);
+        doReturn("reply").when(provider).complete(any(), any());
+
+        assertCharge(ok(send(ownerSession, bot, paid, "First")), 5, 145);
+        assertThat(balance(ownerSession)).isEqualTo(145);
+        var prior = history(ownerSession, bot);
+        long tooExpensive = fixtureModel(unique("expensive"), FAKE_PROVIDER, "", 146);
+        problem(send(ownerSession, bot, tooExpensive, "Rejected"), 409, "insufficient_botties");
+        assertThat(history(ownerSession, bot)).isEqualTo(prior);
+        assertThat(balance(ownerSession)).isEqualTo(145);
+        verify(provider, times(1)).complete(any(), any());
+
+        assertCharge(ok(send(ownerSession, bot, exact, "Exact")), 145, 0);
+        assertCharge(ok(send(ownerSession, bot, free, "Free")), 0, 0);
+        assertThat(balance(ownerSession)).isZero();
+        assertThat(history(ownerSession, bot).get("messages").get("items").size()).isEqualTo(6);
+    }
+
+    @Test
     void savesFailureAndTimeoutAndUsesLatestPromptAndSettingsOnTheNextSend() throws Exception {
         String userText = "  first 😀\n ";
         doAnswer(
@@ -221,6 +247,7 @@ class ChatPostgresTest {
                 .when(provider)
                 .complete(any(), any());
         problem(send(ownerSession, bot, model, userText), 502, "model_provider_error");
+        assertThat(balance(ownerSession)).isEqualTo(150);
 
         var changed = bots.findById(bot).orElseThrow();
         var old = changed.settings();
@@ -251,6 +278,7 @@ class ChatPostgresTest {
                 .when(provider)
                 .complete(any(), any());
         problem(send(ownerSession, bot, null, "second"), 504, "model_provider_timeout");
+        assertThat(balance(ownerSession)).isEqualTo(150);
         var failed = history(ownerSession, bot).get("messages").get("items");
         assertThat(failed.size()).isEqualTo(2);
         assertThat(failed.get(0).get("content").asString()).isEqualTo(userText);
@@ -274,7 +302,7 @@ class ChatPostgresTest {
         assertThat(reply.get("modelName").asString()).isEqualTo("renamed-model");
         assertThat(reply.get("createdAt").asString()).endsWith("Z");
         assertThat(history(ownerSession, bot).get("messages").get("items").get(3)).isEqualTo(reply);
-        assertThat(balance(ownerSession)).isEqualTo(150);
+        assertThat(balance(ownerSession)).isEqualTo(143);
     }
 
     @Test
@@ -314,10 +342,125 @@ class ChatPostgresTest {
                 release.countDown();
             }
             var sent = ok(sending.get(10, TimeUnit.SECONDS));
+            assertCharge(sent, 15, 135);
             assertThat(history(ownerSession, bot).get("messages").get("items").get(1))
                     .isEqualTo(sent.get("assistantMessage"));
             verify(provider, times(2)).complete(any(), any());
         }
+    }
+
+    @Test
+    void pendingSendsHoldFundsAcrossBotsAndProviderFailureReleasesTheHold() throws Exception {
+        jdbc.update("UPDATE " + SCHEMA + ".users SET botties_balance=10 WHERE id=?", owner.getId());
+        long secondBot = fixtureBot(owner.getId(), true);
+        long seven = fixtureModel(unique("seven"), FAKE_PROVIDER, "", 7);
+        long four = fixtureModel(unique("four"), FAKE_PROVIDER, "", 4);
+        var pending = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(
+                        call -> {
+                            if (call.<List<Message>>getArgument(1)
+                                    .getLast()
+                                    .content()
+                                    .equals("hold")) {
+                                pending.countDown();
+                                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                                throw new ModelOperationException(Failure.PROVIDER_ERROR);
+                            }
+                            return "reply";
+                        })
+                .when(provider)
+                .complete(any(), any());
+
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> send(ownerSession, bot, seven, "hold"));
+            try {
+                assertThat(pending.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(balance(ownerSession)).isEqualTo(10);
+                problem(
+                        send(ownerSession, secondBot, four, "Rejected"),
+                        409,
+                        "insufficient_botties");
+                assertThat(history(ownerSession, secondBot).get("conversation").isNull()).isTrue();
+                verify(provider, times(1)).complete(any(), any());
+            } finally {
+                release.countDown();
+            }
+            problem(first.get(10, TimeUnit.SECONDS), 502, "model_provider_error");
+        }
+        assertThat(history(ownerSession, bot).get("messages").get("items").size()).isEqualTo(1);
+        assertThat(balance(ownerSession)).isEqualTo(10);
+        assertCharge(ok(send(ownerSession, secondBot, four, "Try again")), 4, 6);
+    }
+
+    @Test
+    void overlappingRepliesUseCapturedPricesAndPreserveAConcurrentReward() throws Exception {
+        String email = unique("reward") + "@example.test";
+        String password = "synthetic reward test password";
+        var user =
+                users.save(
+                        new User(
+                                email,
+                                "Reward fixture",
+                                passwordEncoder.encode(password),
+                                Instant.now().minusSeconds(90000)));
+        var session = fixtureSession(user.getId());
+        long secondBot = fixtureBot(user.getId(), true);
+        long secondModel = fixtureModel(unique("second"), FAKE_PROVIDER, "", 20);
+        var firstPending = new CountDownLatch(1);
+        var secondPending = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        var releaseSecond = new CountDownLatch(1);
+        doAnswer(
+                        call -> {
+                            String text = call.<List<Message>>getArgument(1).getLast().content();
+                            switch (text) {
+                                case "first" -> {
+                                    firstPending.countDown();
+                                    assertThat(releaseFirst.await(10, TimeUnit.SECONDS)).isTrue();
+                                }
+                                case "second" -> {
+                                    secondPending.countDown();
+                                    assertThat(releaseSecond.await(10, TimeUnit.SECONDS)).isTrue();
+                                }
+                                default -> {}
+                            }
+                            return "reply to " + text;
+                        })
+                .when(provider)
+                .complete(any(), any());
+
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                var first = pool.submit(() -> send(session, bot, model, "first"));
+                assertThat(firstPending.await(10, TimeUnit.SECONDS)).isTrue();
+                var second = pool.submit(() -> send(session, secondBot, secondModel, "second"));
+                assertThat(secondPending.await(10, TimeUnit.SECONDS)).isTrue();
+                jdbc.update(
+                        "UPDATE " + SCHEMA + ".models SET request_cost_botties=25 WHERE id=?",
+                        model);
+                var login =
+                        ok(
+                                write(
+                                        anonymousSession(),
+                                        post(API + "/auth/login"),
+                                        credentials(email, password)));
+                assertThat(login.get("bottiesBalance").asInt()).isEqualTo(200);
+
+                releaseSecond.countDown();
+                assertCharge(ok(second.get(10, TimeUnit.SECONDS)), 20, 180);
+                assertThat(first.isDone()).isFalse();
+                releaseFirst.countDown();
+                assertCharge(ok(first.get(10, TimeUnit.SECONDS)), 15, 165);
+            } finally {
+                releaseSecond.countDown();
+                releaseFirst.countDown();
+            }
+        }
+        assertThat(balance(session)).isEqualTo(165);
+        assertCharge(ok(send(session, bot, null, "next")), 25, 140);
+        assertThat(balance(session)).isEqualTo(140);
+        verify(provider, times(3)).complete(any(), any());
     }
 
     @ParameterizedTest
@@ -358,7 +501,15 @@ class ChatPostgresTest {
                 problem(result, 404, "bot_not_found");
                 assertThat(conversations.count()).isZero();
                 assertThat(messageCount()).isZero();
+                assertThat(balance(ownerSession)).isEqualTo(135);
+                long nextBot = fixtureBot(owner.getId(), true);
+                long exactFunds = fixtureModel(unique("exact"), FAKE_PROVIDER, "", 135);
+                assertCharge(
+                        ok(send(ownerSession, nextBot, exactFunds, "Spend released funds")),
+                        135,
+                        0);
             } else if (change.equals("unpublish-bot")) {
+                assertCharge(ok(result), 15, 120);
                 assertThat(ok(result).get("assistantMessage").get("content").asString())
                         .isEqualTo("in-flight reply");
                 problem(read(ownerSession, bot, 0, 25), 404, "bot_not_found");
@@ -366,6 +517,7 @@ class ChatPostgresTest {
                 assertThat(messageCount()).isEqualTo(4);
             } else {
                 var sent = ok(result);
+                assertCharge(sent, 15, 120);
                 assertThat(sent.get("conversation").get("modelId").isNull()).isTrue();
                 assertThat(sent.get("assistantMessage").get("modelId").isNull()).isTrue();
                 var rows = history(ownerSession, bot).get("messages").get("items");
@@ -448,38 +600,113 @@ class ChatPostgresTest {
         doReturn("synthetic deferred rejection").when(provider).complete(any(), any());
         problem(send(ownerSession, bot, model, "user survives"), 500, "internal_error");
         assertThat(history(ownerSession, bot).get("messages").get("items").size()).isEqualTo(1);
+        assertThat(balance(ownerSession)).isEqualTo(150);
         doReturn("reply after rollback").when(provider).complete(any(), any());
-        ok(send(ownerSession, bot, null, "retry slot"));
+        long exactFunds = fixtureModel(unique("exact"), FAKE_PROVIDER, "", 150);
+        assertCharge(ok(send(ownerSession, bot, exactFunds, "retry slot")), 150, 0);
         assertThat(messageCount()).isEqualTo(3);
     }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "BOTHUB_TEST_OLLAMA_MODEL", matches = ".+")
-    void sendsTwoMessagesThroughTheExistingOllamaAndReopensWithoutCharging() throws Exception {
+    void completesThePaidReleaseFlowThroughTheExistingOllama() throws Exception {
         String tag = System.getenv("BOTHUB_TEST_OLLAMA_MODEL");
-        long ollama = fixtureModel(tag, URI.create("http://127.0.0.1:11434/v1"), "", 0);
+        var admin = anonymousSession();
+        var adminLogin =
+                ok(
+                        write(
+                                admin,
+                                post(API + "/auth/login"),
+                                credentials(
+                                        "chat-admin@example.test",
+                                        "synthetic chat administrator password")));
+        assertThat(adminLogin.get("isAdmin").asBoolean()).isTrue();
+        admin = new FixtureSession(admin.session(), csrf(admin.session()));
+        var modelSettings =
+                mapper.createObjectNode()
+                        .put("apiBaseUrl", "http://127.0.0.1:11434/v1")
+                        .put("apiToken", "")
+                        .put("name", tag);
+        assertThat(
+                        ok(write(
+                                        admin,
+                                        post(API + "/models/test-connection"),
+                                        modelSettings.toString()))
+                                .get("connected")
+                                .asBoolean())
+                .isTrue();
+        long ollama =
+                created(
+                                write(
+                                        admin,
+                                        post(API + "/models"),
+                                        modelSettings.put("requestCostBotties", 5).toString()))
+                        .get("id")
+                        .asLong();
+
+        String botName = unique("paid-release-bot");
+        String botBody =
+                mapper.createObjectNode()
+                        .put("name", botName)
+                        .put("description", "Synthetic release fixture")
+                        .put(
+                                "metaPrompt",
+                                "You are a helpful assistant. Reply in one short sentence.")
+                        .put("type", "Professional")
+                        .toString();
+        var createdBot = created(write(admin, post(API + "/bots"), botBody));
+        long publishedBot = createdBot.get("id").asLong();
+        assertThat(createdBot.get("published").asBoolean()).isFalse();
+        var publication =
+                http.perform(
+                                patch(API + "/bots/" + publishedBot)
+                                        .session(admin.session())
+                                        .header("X-CSRF-TOKEN", admin.csrf())
+                                        .contentType("application/merge-patch+json")
+                                        .content("{\"published\":true}"))
+                        .andReturn();
+        assertThat(ok(publication).get("published").asBoolean()).isTrue();
+        var search = ok(http.perform(get(API + "/catalog/bots").param("q", botName)).andReturn());
+        assertThat(search.get("items").size()).isEqualTo(1);
+        assertThat(search.get("items").get(0).get("id").asLong()).isEqualTo(publishedBot);
+        assertThat(
+                        ok(http.perform(get(API + "/catalog/bots/" + publishedBot)).andReturn())
+                                .get("name")
+                                .asString())
+                .isEqualTo(botName);
+
         String password = "synthetic chat integration password";
         String email = unique("chat-login") + "@example.test";
-        users.save(
-                new User(email, "Chat fixture", passwordEncoder.encode(password), Instant.now()));
-        var loginSession = new MockHttpSession();
-        var login =
-                ok(
-                        http.perform(
-                                        post(API + "/auth/login")
-                                                .session(loginSession)
-                                                .header("X-CSRF-TOKEN", csrf(loginSession))
-                                                .contentType("application/json")
-                                                .content(
-                                                        mapper.createObjectNode()
-                                                                .put("email", email)
-                                                                .put("password", password)
-                                                                .toString()))
-                                .andReturn());
-        var signedIn = new FixtureSession(loginSession, csrf(loginSession));
-        var first = ok(send(signedIn, bot, ollama, "Say hello in one short sentence."));
-        var second = ok(send(signedIn, bot, null, "Say goodbye in one short sentence."));
-        var reopened = history(signedIn, bot);
+        var guest = anonymousSession();
+        var registration =
+                mapper.createObjectNode()
+                        .put("email", email)
+                        .put("password", password)
+                        .put("passwordConfirmation", password)
+                        .toString();
+        assertThat(
+                        created(write(guest, post(API + "/auth/register"), registration))
+                                .get("bottiesBalance")
+                                .asInt())
+                .isEqualTo(150);
+        var login = ok(write(guest, post(API + "/auth/login"), credentials(email, password)));
+        assertThat(login.get("bottiesBalance").asInt()).isEqualTo(150);
+        var signedIn = new FixtureSession(guest.session(), csrf(guest.session()));
+        var options =
+                ok(http.perform(get(API + "/chat-models").session(signedIn.session())).andReturn());
+        assertThat(options.get("items"))
+                .anySatisfy(
+                        option -> {
+                            assertThat(option.get("id").asLong()).isEqualTo(ollama);
+                            assertThat(option.get("requestCostBotties").asInt()).isEqualTo(5);
+                        });
+
+        var first = ok(send(signedIn, publishedBot, ollama, "Say hello in one short sentence."));
+        assertCharge(first, 5, 145);
+        assertThat(balance(signedIn)).isEqualTo(145);
+        var second = ok(send(signedIn, publishedBot, null, "Say goodbye in one short sentence."));
+        assertCharge(second, 5, 140);
+        var reopened = history(signedIn, publishedBot);
         assertThat(reopened.get("conversation").get("modelId").asString())
                 .isEqualTo(Long.toString(ollama));
         var history = reopened.get("messages").get("items");
@@ -492,7 +719,47 @@ class ChatPostgresTest {
             assertThat(history.get(reply).get("modelName").asString()).isEqualTo(tag);
             assertThat(history.get(reply).get("content").asString()).isNotBlank();
         }
-        assertThat(balance(signedIn)).isEqualTo(login.get("bottiesBalance").asInt());
+        assertThat(balance(signedIn)).isEqualTo(140);
+        var logout =
+                http.perform(
+                                post(API + "/auth/logout")
+                                        .session(signedIn.session())
+                                        .header("X-CSRF-TOKEN", signedIn.csrf()))
+                        .andReturn();
+        assertThat(logout.getResponse().getStatus()).isEqualTo(204);
+        assertThat(signedIn.session().isInvalid()).isTrue();
+    }
+
+    private static void assertCharge(JsonNode response, int amount, int balance) {
+        assertThat(response.get("chargedBotties").asInt()).isEqualTo(amount);
+        assertThat(response.get("bottiesBalance").asInt()).isEqualTo(balance);
+    }
+
+    private String credentials(String email, String password) {
+        return mapper.createObjectNode().put("email", email).put("password", password).toString();
+    }
+
+    private FixtureSession anonymousSession() throws Exception {
+        var session = new MockHttpSession();
+        return new FixtureSession(session, csrf(session));
+    }
+
+    private MvcResult write(
+            FixtureSession session, MockHttpServletRequestBuilder request, String body)
+            throws Exception {
+        return http.perform(
+                        request.session(session.session())
+                                .header("X-CSRF-TOKEN", session.csrf())
+                                .contentType("application/json")
+                                .content(body))
+                .andReturn();
+    }
+
+    private JsonNode created(MvcResult result) throws Exception {
+        assertThat(result.getResponse().getStatus())
+                .withFailMessage(result.getResponse().getContentAsString())
+                .isEqualTo(201);
+        return json(result);
     }
 
     private User fixtureUser(String hash) {

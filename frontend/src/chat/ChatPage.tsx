@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { ApiError, writeError, type AccountAccess } from "../auth/authApi";
+import {
+  ApiError,
+  request,
+  writeError,
+  type Account,
+  type AccountAccess,
+} from "../auth/authApi";
 import { detailPath } from "../catalog/catalogApi";
 import { loadChat, sendChat, type ChatData } from "./chatApi";
 import "./chat.css";
@@ -7,14 +13,24 @@ import "./chat.css";
 export function ChatPage({
   botId,
   session,
+  onBalanceUpdated,
   onSessionEnded,
 }: {
   botId: string;
   session: AccountAccess;
+  onBalanceUpdated: (accountId: string, balance: number) => void;
   onSessionEnded: () => void;
 }) {
   if (session.kind === "allowed") {
-    return <Chat botId={botId} onSessionEnded={onSessionEnded} />;
+    return (
+      <Chat
+        key={session.account.id}
+        botId={botId}
+        account={session.account}
+        onBalanceUpdated={onBalanceUpdated}
+        onSessionEnded={onSessionEnded}
+      />
+    );
   }
 
   return (
@@ -34,9 +50,13 @@ type LoadState =
 
 function Chat({
   botId,
+  account: { id: accountId, bottiesBalance },
+  onBalanceUpdated,
   onSessionEnded,
 }: {
   botId: string;
+  account: Account;
+  onBalanceUpdated: (accountId: string, balance: number) => void;
   onSessionEnded: () => void;
 }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -52,9 +72,21 @@ function Chat({
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadChat(botId, controller.signal).then(
-      (data) => {
+    const { signal } = controller;
+    const currentAccount =
+      reload.attempt > 0
+        ? request<Account>("/users/me", { signal })
+        : undefined;
+    void Promise.all([loadChat(botId, signal), currentAccount]).then(
+      ([data, refreshedAccount]) => {
         if (controller.signal.aborted) return;
+        if (refreshedAccount) {
+          if (refreshedAccount.id !== accountId) {
+            onSessionEnded();
+            return;
+          }
+          onBalanceUpdated(accountId, refreshedAccount.bottiesBalance);
+        }
         const restored = reload.preferredModelId ?? data.modelId;
         setModelId(
           restored && data.models.some((model) => model.id === restored)
@@ -81,7 +113,7 @@ function Chat({
       },
     );
     return () => controller.abort();
-  }, [botId, onSessionEnded, reload]);
+  }, [botId, accountId, onBalanceUpdated, onSessionEnded, reload]);
 
   function refresh(preferredModelId?: string) {
     setState({ kind: "loading" });
@@ -106,6 +138,7 @@ function Chat({
     setSendError("");
     try {
       const result = await sendChat(botId, draft, modelId);
+      onBalanceUpdated(accountId, result.bottiesBalance);
       setDraft("");
       const selected = result.conversation.modelId;
       setModelId(selected ?? "");
@@ -198,6 +231,7 @@ function Chat({
             )}
           </section>
           <form onSubmit={submit} aria-busy={pending}>
+            <p role="status">Bottie balance: {bottiesBalance}</p>
             <label htmlFor="chat-model">Model</label>
             <select
               id="chat-model"
@@ -210,7 +244,8 @@ function Chat({
               </option>
               {state.data.models.map((model) => (
                 <option key={model.id} value={model.id}>
-                  {model.name}
+                  {model.name} ({model.requestCostBotties}{" "}
+                  {model.requestCostBotties === 1 ? "Bottie" : "Botties"})
                 </option>
               ))}
             </select>
@@ -255,6 +290,8 @@ function sendFeedback(error: unknown) {
         return "Choose an available model before sending.";
       case "chat_send_in_progress":
         return "Another send is still in progress. Refresh the chat to check for its reply.";
+      case "insufficient_botties":
+        return "There are not enough Botties available for this model. Choose a cheaper model or refresh the chat to check your balance.";
       case "model_provider_timeout":
         return "The selected model did not reply within 60 seconds.";
       case "model_provider_error":
