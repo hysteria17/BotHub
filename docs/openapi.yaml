@@ -1,10 +1,10 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.2.0'
+  version: '1.3.0'
   description: |
-    Release 1, slices 1–4. The browser uses the same origin as the API and sends
-    the session cookie with API requests. Responses for these operations use
+    Release 1, slices 1–5. The browser uses the same origin as the API and sends
+    the session cookie when available. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
 servers:
   - url: /api/v1
@@ -695,6 +695,136 @@ paths:
           $ref: '#/components/responses/ModelNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /catalog/bots:
+    get:
+      operationId: listCatalogBots
+      summary: Browse and search published bots
+      description: |
+        Return published bots to any visitor. Apply search before sorting and
+        pagination. Return the effective page and page size and set `hasNext`
+        when more results follow. Return an empty page with `hasNext: false`
+        when there are no matches or the requested page is beyond the results.
+
+        The server caches the effective first page (page 0, page size 25,
+        ID ascending, and empty search) in Redis for 60 seconds. Explicit
+        defaults are equivalent to omitted parameters. PostgreSQL serves all
+        other queries and supplies the default page when Redis is unavailable.
+        The HTTP response uses `Cache-Control: no-store` on cache hits and misses.
+      security: []
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Match a case-insensitive literal substring in the name or
+            description. Trim surrounding whitespace and treat an omitted,
+            empty, or whitespace-only value as no search. Percent and
+            underscore characters are literal.
+          schema:
+            type: string
+            pattern: '^[^\u0000]*$'
+          example: study
+        - name: page
+          in: query
+          description: Zero-based page number.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: sort
+          in: query
+          description: |
+            Comma-separated `id` or `name` fields in priority order. Use a `-`
+            prefix for descending order. Sort IDs numerically and names
+            case-insensitively. Default to ID ascending and append ID
+            ascending if omitted. Reject repeated fields.
+          schema:
+            type: string
+            pattern: '^-?(id|name)(,-?(id|name))?$'
+            default: id
+          example: '-name,id'
+      responses:
+        '200':
+          description: A page of published bot cards and pagination metadata.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBotPage'
+              examples:
+                firstPage:
+                  value:
+                    items:
+                      - id: '42'
+                        name: Study Partner
+                        description: Helps plan a study session.
+                    page: 0
+                    pageSize: 25
+                    hasNext: false
+                emptyPage:
+                  value:
+                    items: []
+                    page: 0
+                    pageSize: 25
+                    hasNext: false
+        '400':
+          description: An unknown or repeated query parameter or an invalid value produces `invalid_query_parameter`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /catalog/bots/{botId}:
+    get:
+      operationId: getCatalogBot
+      summary: Get a published bot's public details
+      description: |
+        Return the published bot's ID, name, description, and its creator's
+        current public username to any visitor. Read these fields from
+        PostgreSQL on each request.
+      security: []
+      parameters:
+        - name: botId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BotId'
+      responses:
+        '200':
+          description: The published bot and its author.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBot'
+              example:
+                id: '42'
+                name: Study Partner
+                description: Helps plan a study session.
+                author: quiet-otter
+        '400':
+          $ref: '#/components/responses/InvalidBotId'
+        '404':
+          $ref: '#/components/responses/CatalogBotNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /bots:
     get:
       operationId: listManagedBots
@@ -962,6 +1092,18 @@ components:
       name: X-CSRF-TOKEN
       description: Token from `GET /auth/csrf-token` for the session identified by the cookie.
   headers:
+    NoStore:
+      description: Instructs HTTP caches to avoid storing the response.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    RequestId:
+      description: Opaque, server-generated identifier for this request.
+      required: true
+      schema:
+        type: string
+        minLength: 1
     SessionChallenge:
       description: BotHub session authentication challenge.
       required: true
@@ -1095,6 +1237,18 @@ components:
       description: |
         A missing bot and a bot owned by someone else when requested by a
         regular user both produce the same `bot_not_found` response.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/bot-not-found
+            title: Bot not found
+            status: 404
+            code: bot_not_found
+            detail: The requested bot is unavailable.
+    CatalogBotNotFound:
+      description: A missing or unpublished bot produces the same `bot_not_found` response.
       content:
         application/problem+json:
           schema:
@@ -1369,6 +1523,44 @@ components:
       type: [string, 'null']
       pattern: '^[^\u0000]*$'
       description: Optional greeting. Null represents an absent greeting.
+    CatalogBotCard:
+      type: object
+      required: [id, name, description]
+      properties:
+        id:
+          $ref: '#/components/schemas/BotId'
+        name:
+          $ref: '#/components/schemas/BotName'
+        description:
+          $ref: '#/components/schemas/BotDescription'
+    CatalogBot:
+      allOf:
+        - $ref: '#/components/schemas/CatalogBotCard'
+        - type: object
+          required: [author]
+          properties:
+            author:
+              description: The creator's current public username.
+              $ref: '#/components/schemas/Username'
+    CatalogBotPage:
+      type: object
+      required: [items, page, pageSize, hasNext]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogBotCard'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
     BotCreateRequest:
       type: object
       additionalProperties: false

@@ -160,15 +160,12 @@ export type AccountAccess =
   | { kind: "denied" }
   | { kind: "unavailable" };
 
-export async function checkAccountAccess(
-  adminOnly: boolean,
+export async function restoreSession(
   signal?: AbortSignal,
 ): Promise<AccountAccess> {
   try {
     const account = await request<Account>("/users/me", { signal });
-    return adminOnly && !account.isAdmin
-      ? { kind: "denied" }
-      : { kind: "allowed", account };
+    return { kind: "allowed", account };
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return { kind: "sign-in-required" };

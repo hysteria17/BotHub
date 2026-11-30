@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Order(0)
-@RestControllerAdvice(assignableTypes = BotController.class)
+@RestControllerAdvice(assignableTypes = {BotController.class, CatalogController.class})
 class BotErrors {
     static final ApiProblem INVALID_QUERY =
             ApiProblem.problem(

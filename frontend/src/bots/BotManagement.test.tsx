@@ -132,14 +132,15 @@ it.each([false, true])(
         bottiesBalance: 150,
       }),
     );
-    const route = elements(App({ pathname: "/bots" })).find(
-      ({ type }) => type === ProtectedPage,
-    )!;
-    const view = new HookRender(() =>
-      ProtectedPage(
+    const app = new HookRender(() => App({ pathname: "/bots" }));
+    const view = new HookRender(() => {
+      const route = elements(app.render()).find(
+        ({ type }) => type === ProtectedPage,
+      )!;
+      return ProtectedPage(
         route.props as unknown as Parameters<typeof ProtectedPage>[0],
-      ),
-    );
+      );
+    });
     function content() {
       const protectedContent = elements(view.render()).find(
         ({ type }) => type === ProtectedContent,
@@ -160,7 +161,6 @@ it.each([false, true])(
     expect(elements(rendered).some(({ type }) => type === BotManagement)).toBe(
       true,
     );
-    expect(button(rendered, "Sign out")).toBeDefined();
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       `${api}/users/me`,
     ]);
@@ -174,18 +174,22 @@ it("redirects an expired direct visit and displays the denied state for a blocke
     problem(401, "authentication_required"),
     problem(403, "access_denied"),
   );
-  const expired = new HookRender(() =>
-    ProtectedPage({ adminOnly: false, showBots: true }),
-  );
+  const expired = new HookRender(() => App({ pathname: "/bots" }));
   expired.render();
   await settle();
   expect(replace).toHaveBeenCalledWith("/sign-in");
-  const blocked = new HookRender(() =>
-    ProtectedPage({ adminOnly: false, showBots: true }),
-  );
+  const blocked = new HookRender(() => App({ pathname: "/bots" }));
   blocked.render();
   await settle();
-  const content = elements(blocked.render()).find(
+  const route = elements(blocked.render()).find(
+    ({ type }) => type === ProtectedPage,
+  )!;
+  const blockedPage = new HookRender(() =>
+    ProtectedPage(
+      route.props as unknown as Parameters<typeof ProtectedPage>[0],
+    ),
+  );
+  const content = elements(blockedPage.render()).find(
     ({ type }) => type === ProtectedContent,
   )!;
   expect(

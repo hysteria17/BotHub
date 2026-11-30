@@ -44,9 +44,19 @@ Protected account operations read the current blocked flag. Protected writes che
 
 Bot management requires a valid session for an active account. On creation, the backend sets `bots.user_id` from the signed-in account. For regular users, the backend filters the management list by that owner ID and checks ownership on every management detail, update, and delete request. Administrators can list and manage all bots. Updates preserve the stored owner. [Bot management permissions](product-specification.md#bot-management)
 
+## Public catalog
+
+The frontend loads the catalog and public bot details in parallel with the shared header’s session check. The header links home from every page and restores account navigation through `GET /api/v1/users/me`. Protected pages use the same result to determine what to render. The header uses the existing CSRF-protected sign-out request. The public catalog API reads only published bots. PostgreSQL applies literal, case-insensitive search before sorting and pagination. Each detail request joins the owner row to obtain the current public username.
+
+The catalog paths are public. Spring MVC returns `405 Method Not Allowed` with `Allow` for unsupported methods that reach it. Unsafe requests pass through CSRF validation first.
+
+Spring Cache stores the current page 0 with 25 items, ID ascending, and empty search as JSON in Redis. The entry contains public cards and pagination metadata and expires 60 seconds after it is stored, including for an empty page. Cache hits preserve the original expiration. Searches, other pages or sort orders, and detail requests read from PostgreSQL. Every HTTP response carries its own request ID and uses `Cache-Control: no-store`.
+
+Publishing, unpublishing, deleting a published bot, or changing its public name or description switches to a new cache key after commit. Each backend start also starts with a new key. A read that overlaps a catalog write uses the key it started with, and Redis expires entries under retired keys using their normal TTL. The key switch works independently of Redis availability. Cache read or fill failures fall back to PostgreSQL and log a warning without exception details. The Redis connection and command timeouts are both 250 milliseconds.
+
 ## Logging
 
-The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model and bot detail routes use the `/api/v1/models/{modelId}` and `/api/v1/bots/{botId}` templates, including requests that security rejects before handler mapping.
+The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model, bot management, and public bot detail routes use the `/api/v1/models/{modelId}`, `/api/v1/bots/{botId}`, and `/api/v1/catalog/bots/{botId}` templates, including requests that security rejects before handler mapping.
 
 Application log fields use internal account and model IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, query strings, bot content, model settings, and provider payloads. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email addresses, bot names, and model identifiers. See the [console format settings](../README.md#backend-logs).
 

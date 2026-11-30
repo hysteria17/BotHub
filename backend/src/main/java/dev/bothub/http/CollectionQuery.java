@@ -17,10 +17,20 @@ public record CollectionQuery<F>(int page, int pageSize, List<Order<F>> order) {
             Map<String, F> sortFields,
             F id,
             Supplier<? extends RuntimeException> invalidQuery) {
+        return parse(parameters, sortFields, id, Set.of(), invalidQuery);
+    }
+
+    public static <F> CollectionQuery<F> parse(
+            Map<String, String[]> parameters,
+            Map<String, F> sortFields,
+            F id,
+            Set<String> filters,
+            Supplier<? extends RuntimeException> invalidQuery) {
         if (parameters.entrySet().stream()
                 .anyMatch(
                         entry ->
-                                !PARAMETERS.contains(entry.getKey())
+                                (!PARAMETERS.contains(entry.getKey())
+                                                && !filters.contains(entry.getKey()))
                                         || entry.getValue().length != 1)) {
             throw invalidQuery.get();
         }

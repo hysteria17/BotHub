@@ -89,12 +89,23 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 5. Browse and search the public bot catalog
 
+**Status — Completed.**
+
 **Story.** As a visitor, I can find a published character from the home page and read its details before starting a chat in a later release slice.
+
+**API contract.** The [OpenAPI specification](openapi.yaml) defines public reads at `GET /api/v1/catalog/bots` and `GET /api/v1/catalog/bots/{botId}`.
+
+**Implementation plan.** [Slice 5 implementation plan](slice-5-implementation-plan.md) · [Frontend follow-up](slice-5-frontend-follow-up.md).
+
+**Redis cache.** Cache only the public catalog's first page with default sorting and no search. The proposed defaults are page `0`, page size `25`, ID ascending, and a 60-second time to live. Treat a blank search as no search. Cache the public card data and pagination metadata, including an empty first page. Serve non-empty searches, later pages, other page sizes, alternative sort orders, and bot details directly from PostgreSQL.
 
 **Acceptance criteria**
 
 - The home page (`/`) lists published bots and is available without signing in. Visitors can open any listed bot's detail page.
 - A single query matches a case-insensitive substring in either the bot name or its description using PostgreSQL `ILIKE`. An empty query shows the published catalog. Unpublished bots are excluded even when they match, and the UI shows an empty state when a search has no results.
+- The first eligible read fills the Redis cache from PostgreSQL, and a repeat read before expiry uses the cached page. Verify that searches and requests with different pagination or sorting bypass Redis and that the next eligible read after expiry reloads the page.
+- Publishing, unpublishing, deleting a published bot, or editing data shown on its public card invalidates the cached page after the database transaction commits. A rolled-back write leaves the cache intact. Verify that subsequent reads reflect the committed change, including when a cache fill overlaps the write.
+- PostgreSQL serves the default catalog page when Redis is unavailable. If an invalidation fails, keep serving from PostgreSQL until the stale entry has been cleared or has expired.
 - The detail page shows the bot's name, the creator's current `username` as the author, and the description. Reopening the page after the creator changes their username shows the updated author. The login email stays private.
 - **Start chat** is enabled and can be clicked. Clicking it leaves the visitor on the same page without sending a request. Its chat action is delivered in slice 6.
 

@@ -1,6 +1,7 @@
 package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
+import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.auth.application.AccountAuthentication;
 import dev.bothub.bot.api.BotRequest;
 import dev.bothub.model.api.ModelRequest;
@@ -26,9 +27,9 @@ final class ProtectedAccountFilter extends OncePerRequestFilter {
     private static final RequestMatcher PROTECTED_WRITES =
             new OrRequestMatcher(
                     PathPatternRequestMatcher.withDefaults()
-                            .matcher(HttpMethod.PATCH, "/api/v1/users/me"),
+                            .matcher(HttpMethod.PATCH, AuthenticationRoutes.CURRENT_ACCOUNT),
                     PathPatternRequestMatcher.withDefaults()
-                            .matcher(HttpMethod.POST, "/api/v1/auth/logout"));
+                            .matcher(HttpMethod.POST, AuthenticationRoutes.LOGOUT));
 
     private final AccountAuthentication accounts;
     private final ObjectMapper mapper;

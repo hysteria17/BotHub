@@ -1,8 +1,10 @@
 package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
+import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.auth.application.AccountAuthentication;
 import dev.bothub.bot.api.BotRequest;
+import dev.bothub.bot.api.CatalogRoutes;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -91,11 +93,15 @@ class SessionSecurity {
                 .authorizeHttpRequests(
                         auth ->
                                 auth.requestMatchers(
-                                                "/api/v1/auth/csrf-token",
-                                                "/api/v1/auth/login",
-                                                "/api/v1/auth/register")
+                                                AuthenticationRoutes.CSRF_TOKEN,
+                                                AuthenticationRoutes.LOGIN,
+                                                AuthenticationRoutes.REGISTER,
+                                                CatalogRoutes.COLLECTION,
+                                                CatalogRoutes.DETAIL)
                                         .permitAll()
-                                        .requestMatchers("/api/v1/users/me", "/api/v1/auth/logout")
+                                        .requestMatchers(
+                                                AuthenticationRoutes.CURRENT_ACCOUNT,
+                                                AuthenticationRoutes.LOGOUT)
                                         .authenticated()
                                         .requestMatchers(
                                                 request ->

@@ -5,7 +5,7 @@ import { ProtectedContent, usernameError } from "./ProtectedPage";
 import { RegistrationFields, registrationFeedback } from "./RegisterForm";
 import { signedInPath } from "./SignInForm";
 import {
-  checkAccountAccess,
+  restoreSession,
   register,
   signIn,
   signOut,
@@ -32,7 +32,7 @@ function protectedMarkup(access: AccountAccess, adminOnly: boolean) {
     <ProtectedContent
       access={access}
       adminOnly={adminOnly}
-      onRetry={vi.fn()}
+      onAccountUpdated={vi.fn()}
       onDenied={vi.fn()}
       onSessionEnded={vi.fn()}
     />,
@@ -133,7 +133,7 @@ describe("protected account restoration", () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json(administrator));
     vi.stubGlobal("fetch", fetchMock);
 
-    const access = await checkAccountAccess(true);
+    const access = await restoreSession();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/users/me",
       expect.anything(),
@@ -142,8 +142,6 @@ describe("protected account restoration", () => {
     expect(markup).toContain("Signed in as sample-admin.");
     expect(markup).toContain('role="tab"');
     expect(markup).toContain("Models");
-    expect(markup).toContain('href="/account"');
-    expect(markup).toContain("Sign out");
   });
 
   it("requires sign-in for an unauthenticated visitor", async () => {
@@ -151,7 +149,7 @@ describe("protected account restoration", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(null, { status: 401 })),
     );
-    await expect(checkAccountAccess(false)).resolves.toEqual({
+    await expect(restoreSession()).resolves.toEqual({
       kind: "sign-in-required",
     });
   });
@@ -164,28 +162,24 @@ describe("protected account restoration", () => {
         .mockResolvedValue(Response.json({ ...administrator, isAdmin: false })),
     );
 
-    const markup = protectedMarkup(await checkAccountAccess(true), true);
+    const markup = protectedMarkup(await restoreSession(), true);
     expect(markup).toContain("does not have administrator access");
     expect(markup).not.toContain("sample-admin");
     expect(markup).not.toContain("Models");
   });
 
-  it("offers a retry after a server failure", async () => {
+  it("reports an unavailable session after a server or network failure", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(new Response(null, { status: 500 })),
     );
 
-    expect(protectedMarkup(await checkAccountAccess(false), false)).toContain(
-      "Try again",
-    );
+    await expect(restoreSession()).resolves.toEqual({ kind: "unavailable" });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockRejectedValue(new TypeError("network unavailable")),
     );
-    expect(protectedMarkup(await checkAccountAccess(false), false)).toContain(
-      "Try again",
-    );
+    await expect(restoreSession()).resolves.toEqual({ kind: "unavailable" });
   });
 
   it("shows access denied for a blocked session", async () => {
@@ -197,7 +191,7 @@ describe("protected account restoration", () => {
           Response.json({ code: "access_denied" }, { status: 403 }),
         ),
     );
-    const markup = protectedMarkup(await checkAccountAccess(false), false);
+    const markup = protectedMarkup(await restoreSession(), false);
     expect(markup).toContain("Access is denied.");
     expect(markup).not.toContain("Bottie balance");
   });
@@ -205,12 +199,10 @@ describe("protected account restoration", () => {
   it("restores the regular account and renders its username as text", async () => {
     const account = { ...regularUser, username: "<b>sample</b>" };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(account)));
-    const markup = protectedMarkup(await checkAccountAccess(false), false);
+    const markup = protectedMarkup(await restoreSession(), false);
     expect(markup).toContain("Signed in as &lt;b&gt;sample&lt;/b&gt;.");
     expect(markup).toContain("Bottie balance <strong>150</strong>");
     expect(markup).toContain("Save username");
-    expect(markup).toContain("Sign out");
-    expect(markup).not.toContain('href="/admin"');
   });
 });
 

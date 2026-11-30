@@ -82,7 +82,7 @@ npm ci
 npm run dev
 ```
 
-Open [BotHub](http://127.0.0.1:5173) to register a regular account or sign in with the bootstrap administrator credentials. The account page shows your Bottie balance and lets you edit your public username. The account, administration, and bot management pages restore your session on reload and let you sign out. Follow **Manage bots** from the account or administration page to create, edit, publish, unpublish, or delete bots. Regular users see their own bots and administrators see all bots. Administrators can use the Models tab to manage provider settings and test a connection. For local Ollama, use `http://127.0.0.1:11434/v1`, the exact tag from `ollama list`, and an empty API token. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
+Open [BotHub](http://127.0.0.1:5173) to browse published bots. The **BotHub home** link opens the catalog from any page. The shared header shows **Sign in** to visitors and **Account** and **Sign out** to signed-in users. Administrators also get **Administration**. From the sign-in page, you can register a regular account or sign in with the bootstrap administrator credentials. The account page shows your Bottie balance and lets you edit your public username. Follow **Manage bots** from the account or administration page to create, edit, publish, unpublish, or delete bots. Regular users see their own bots and administrators see all bots. Administrators can use the Models tab to manage provider settings and test a connection. For local Ollama, use `http://127.0.0.1:11434/v1`, the exact tag from `ollama list`, and an empty API token. Vite proxies requests under `/api` to Spring Boot at `http://127.0.0.1:8080`.
 
 ### Backend logs
 
@@ -120,3 +120,15 @@ mvn -f backend/pom.xml -DreuseForks=false \
 ```
 
 Set `BOTHUB_TEST_OLLAMA_MODEL` to an installed tag before running `ModelPostgresTest` to include the connection check against the existing Ollama service. The test signs in with a fixture administrator and runs the model lifecycle through MockMvc.
+
+### Run the Redis catalog integration test
+
+Use the Redis instance already running for local development. The test uses a unique cache key and deletes that key when it finishes. Run the test from the repository root.
+
+```sh
+set -a
+. ./.env
+set +a
+BOTHUB_TEST_REDIS_PASSWORD="$REDIS_PASSWORD" \
+mvn -f backend/pom.xml -Dtest=CatalogRedisTest test
+```

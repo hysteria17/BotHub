@@ -1,6 +1,8 @@
 package dev.bothub.observability;
 
+import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.bot.api.BotRequest;
+import dev.bothub.bot.api.CatalogRoutes;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -25,11 +27,11 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiRequestLoggingFilter.class);
     private static final Set<String> KNOWN_PATHS =
             Set.of(
-                    "/api/v1/auth/csrf-token",
-                    "/api/v1/auth/register",
-                    "/api/v1/auth/login",
-                    "/api/v1/auth/logout",
-                    "/api/v1/users/me");
+                    AuthenticationRoutes.CSRF_TOKEN,
+                    AuthenticationRoutes.REGISTER,
+                    AuthenticationRoutes.LOGIN,
+                    AuthenticationRoutes.LOGOUT,
+                    AuthenticationRoutes.CURRENT_ACCOUNT);
     private static final Set<String> HTTP_METHODS =
             Set.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE");
 
@@ -83,6 +85,10 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         String botRoute = BotRequest.route(request);
         if (botRoute != null) {
             return botRoute;
+        }
+        String catalogRoute = CatalogRoutes.route(request);
+        if (catalogRoute != null) {
+            return catalogRoute;
         }
         String path = applicationPath(request);
         return KNOWN_PATHS.contains(path) ? path : "[unmatched]";

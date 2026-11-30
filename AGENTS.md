@@ -48,6 +48,7 @@ GitHub Actions also runs `mvn verify` from `backend/` to combine tests, lint, th
 
 ## Engineering conventions
 
+- Choose the simplest standard approach that meets the requirements. Prefer built-in language, framework, and library features, and add custom logic or abstractions only when the task requires them.
 - Organize `frontend/src/` by feature. Use `PascalCase.tsx` for React component files, `camelCase` for functions and variables, and `useSomething` for hooks.
 - Organize `backend/src/main/java/` by feature with API, application, domain, and persistence or integration packages as needed. Use lowercase package names, `PascalCase` type names, and `camelCase` method and field names. Mirror package paths under `backend/src/test/java/`.
 - Keep controllers thin and enforce business rules and permissions on the server. Store persistent data in PostgreSQL and use Redis as a disposable cache.

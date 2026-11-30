@@ -28,12 +28,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
 @RestController
-@RequestMapping("/api/v1")
 class AuthenticationController {
     static final String MERGE_PATCH_JSON = "application/merge-patch+json";
     private static final Pattern WHITESPACE =
@@ -54,12 +52,12 @@ class AuthenticationController {
         this.csrfTokens = csrfTokens;
     }
 
-    @GetMapping("/auth/csrf-token")
+    @GetMapping(AuthenticationRoutes.CSRF_TOKEN)
     CsrfResponse csrfToken(CsrfToken token) {
         return new CsrfResponse(token.getToken());
     }
 
-    @PostMapping(path = "/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = AuthenticationRoutes.REGISTER, consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> register(@RequestBody(required = false) JsonNode body) {
         ApiProblem bodyProblem = objectBodyProblem(body);
         if (bodyProblem != null) {
@@ -85,7 +83,7 @@ class AuthenticationController {
                 .body(AccountResponse.from(account));
     }
 
-    @PostMapping(path = "/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = AuthenticationRoutes.LOGIN, consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> signIn(
             @RequestBody(required = false) JsonNode body,
             HttpServletRequest request,
@@ -114,12 +112,12 @@ class AuthenticationController {
         return ResponseEntity.ok(AccountResponse.from(account));
     }
 
-    @GetMapping("/users/me")
+    @GetMapping(AuthenticationRoutes.CURRENT_ACCOUNT)
     AccountResponse currentAccount(@AuthenticationPrincipal Long userId) {
         return AccountResponse.from(accounts.currentAccount(userId));
     }
 
-    @PatchMapping(path = "/users/me", consumes = MERGE_PATCH_JSON)
+    @PatchMapping(path = AuthenticationRoutes.CURRENT_ACCOUNT, consumes = MERGE_PATCH_JSON)
     ResponseEntity<?> updateCurrentAccount(
             @AuthenticationPrincipal Long userId, @RequestBody(required = false) JsonNode body) {
         ApiProblem bodyProblem = objectBodyProblem(body);
@@ -155,7 +153,7 @@ class AuthenticationController {
                         accounts.updateUsername(userId, Optional.ofNullable(username))));
     }
 
-    @PostMapping("/auth/logout")
+    @PostMapping(AuthenticationRoutes.LOGOUT)
     ResponseEntity<Void> signOut(@AuthenticationPrincipal long userId, HttpServletRequest request) {
         var session = request.getSession(false);
         if (session == null) {

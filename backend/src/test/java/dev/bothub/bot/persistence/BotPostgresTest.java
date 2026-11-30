@@ -2,10 +2,16 @@ package dev.bothub.bot.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 import dev.bothub.auth.application.Account;
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
+import dev.bothub.bot.application.BotCatalog;
 import dev.bothub.bot.application.BotManagement;
 import dev.bothub.bot.application.BotOperationException;
 import dev.bothub.bot.application.BotOperationException.Failure;
@@ -21,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -31,9 +38,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @EnabledIfEnvironmentVariable(named = "BOTHUB_TEST_JDBC_URL", matches = "jdbc:postgresql:.+")
 @SpringBootTest(
@@ -45,6 +57,8 @@ import org.springframework.test.context.DynamicPropertySource;
             "BOTHUB_BOOTSTRAP_ADMIN_PASSWORD=synthetic bot administrator password"
         })
 class BotPostgresTest {
+    private static final List<Order> ID_ORDER = List.of(new Order(Field.ID, false));
+    private static final BotPageQuery DEFAULT_PAGE = new BotPageQuery(0, 25, ID_ORDER);
     private static final String JDBC_URL = System.getenv("BOTHUB_TEST_JDBC_URL");
     private static final String DATABASE_USER = System.getenv("BOTHUB_TEST_POSTGRES_USER");
     private static final String DATABASE_PASSWORD = System.getenv("BOTHUB_TEST_POSTGRES_PASSWORD");
@@ -53,6 +67,11 @@ class BotPostgresTest {
             List.of(new Order(Field.NAME, false), new Order(Field.ID, false));
 
     @Autowired private BotManagement bots;
+    @Autowired private BotCatalog catalog;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactions;
+    @MockitoBean private CacheManager cacheManager;
+    private final ConcurrentMapCache cache = spy(new ConcurrentMapCache("catalog"));
     @Autowired private BotRepository repository;
     @Autowired private UserRepository users;
     private Account owner;
@@ -70,6 +89,7 @@ class BotPostgresTest {
 
     @BeforeEach
     void fixtures() {
+        when(cacheManager.getCache(anyString())).thenReturn(cache);
         repository.deleteAllInBatch();
         owner = fixtureAccount();
         anotherOwner = fixtureAccount();
@@ -84,6 +104,182 @@ class BotPostgresTest {
                 var statement = connection.createStatement()) {
             statement.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
         }
+    }
+
+    @Test
+    void catalogFiltersBeforePagingAndUsesLiteralSearchAndNumericIds() {
+        insertCatalogBot(3L, "Private Study", "STUDY %_!\\", false);
+        insertCatalogBot(9007199254740994L, "zulu STUDY", "Literal %_!\\ match", true);
+        insertCatalogBot(10000000000000000L, "alpha", "A different study example", true);
+        insertCatalogBot(10000000000000001L, "Beta Study", "Nearly %X!\\ matches", true);
+        var first = catalog.list(new BotPageQuery(0, 2, ID_ORDER), "sTuDy");
+        assertThat(first.items())
+                .extracting("id")
+                .containsExactly("9007199254740994", "10000000000000000");
+        assertThat(first.hasNext()).isTrue();
+        var second = catalog.list(new BotPageQuery(1, 2, ID_ORDER), "sTuDy");
+        assertThat(second.items()).extracting("id").containsExactly("10000000000000001");
+        assertThat(second.hasNext()).isFalse();
+        assertThat(catalog.list(new BotPageQuery(0, 3, NAME_ORDER), "").items())
+                .extracting("name")
+                .containsExactly("alpha", "Beta Study", "zulu STUDY");
+        for (String literal : List.of("%_", "!", "\\", "%_!\\")) {
+            var matches = catalog.list(new BotPageQuery(0, 3, ID_ORDER), literal).items();
+            if (literal.equals("!") || literal.equals("\\")) {
+                assertThat(matches)
+                        .extracting("id")
+                        .containsExactly("9007199254740994", "10000000000000001");
+            } else {
+                assertThat(matches).extracting("id").containsExactly("9007199254740994");
+            }
+        }
+        var beyond = catalog.list(new BotPageQuery(Integer.MAX_VALUE, 100, ID_ORDER), "study");
+        assertThat(beyond.items()).isEmpty();
+        assertThat(beyond.page()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(beyond.pageSize()).isEqualTo(100);
+        assertThat(beyond.hasNext()).isFalse();
+    }
+
+    @Test
+    void catalogDetailsReadTheCurrentUsernameAndHideUnpublishedBots() {
+        insertCatalogBot(42L, "Published", "Public description", true);
+        insertCatalogBot(43L, "Private", "Private description", false);
+        assertThat(catalog.view(42L).author()).isEqualTo(owner.username());
+        transactions.executeWithoutResult(
+                status ->
+                        users.findById(owner.id()).orElseThrow().changeUsername("Renamed author"));
+        assertThat(catalog.view(42L).author()).isEqualTo("Renamed author");
+        for (long id : List.of(43L, 44L)) {
+            assertThatThrownBy(() -> catalog.view(id))
+                    .isInstanceOfSatisfying(
+                            BotOperationException.class,
+                            error -> assertThat(error.failure()).isEqualTo(Failure.NOT_FOUND));
+        }
+    }
+
+    @Test
+    void cacheChangesOnlyAfterCommittedPublicCardWrites() {
+        var emptyPage = catalog.list(DEFAULT_PAGE, "");
+        assertThat(emptyPage.items()).isEmpty();
+        var bot = bots.create(owner, settings("Original"));
+        long botId = id(bot);
+        bots.update(owner, botId, current -> rename(current, "Private rename"));
+        assertThat(catalog.list(DEFAULT_PAGE, "")).isSameAs(emptyPage);
+
+        transactions.executeWithoutResult(
+                status -> {
+                    bots.update(owner, botId, current -> published(current, true));
+                    assertThat(catalog.list(DEFAULT_PAGE, "")).isSameAs(emptyPage);
+                });
+        var publicPage = catalog.list(DEFAULT_PAGE, "");
+        assertThat(publicPage.items()).extracting("name").containsExactly("Private rename");
+
+        bots.update(
+                owner,
+                botId,
+                current ->
+                        new BotSettings(
+                                current.name(),
+                                current.description(),
+                                "New private prompt",
+                                current.type(),
+                                null,
+                                current.published()));
+        assertThat(catalog.list(DEFAULT_PAGE, "")).isSameAs(publicPage);
+        transactions.executeWithoutResult(
+                status -> {
+                    bots.update(owner, botId, current -> rename(current, "Rolled back"));
+                    status.setRollbackOnly();
+                });
+        assertThat(catalog.list(DEFAULT_PAGE, "")).isSameAs(publicPage);
+
+        bots.update(owner, botId, current -> rename(current, "Public rename"));
+        assertThat(catalog.list(DEFAULT_PAGE, "").items())
+                .extracting("name")
+                .containsExactly("Public rename");
+        bots.update(
+                owner,
+                botId,
+                current ->
+                        new BotSettings(
+                                current.name(),
+                                "Revised description",
+                                current.metaPrompt(),
+                                current.type(),
+                                current.greetingMessage(),
+                                true));
+        assertThat(catalog.list(DEFAULT_PAGE, "").items())
+                .extracting("description")
+                .containsExactly("Revised description");
+        bots.update(owner, botId, current -> published(current, false));
+        assertThat(catalog.list(DEFAULT_PAGE, "").items()).isEmpty();
+        bots.update(owner, botId, current -> published(current, true));
+        assertThat(catalog.list(DEFAULT_PAGE, "").items()).hasSize(1);
+        bots.delete(owner, botId);
+        assertThat(catalog.list(DEFAULT_PAGE, "").items()).isEmpty();
+    }
+
+    @Test
+    void inFlightFillCannotRepopulateTheCurrentCacheAfterACommit() throws Exception {
+        var filling = new CountDownLatch(1);
+        var releaseFill = new CountDownLatch(1);
+        doAnswer(
+                        invocation -> {
+                            filling.countDown();
+                            assertThat(releaseFill.await(10, TimeUnit.SECONDS)).isTrue();
+                            return invocation.callRealMethod();
+                        })
+                .doCallRealMethod()
+                .when(cache)
+                .put(any(), any());
+        var bot = bots.create(owner, settings("Before"));
+        long botId = id(bot);
+        bots.update(owner, botId, current -> published(current, true));
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var fill = executor.submit(() -> catalog.list(DEFAULT_PAGE, ""));
+            try {
+                assertThat(filling.await(10, TimeUnit.SECONDS)).isTrue();
+                var write =
+                        executor.submit(
+                                () ->
+                                        bots.update(
+                                                owner, botId, current -> rename(current, "After")));
+                write.get(10, TimeUnit.SECONDS);
+                var fresh = catalog.list(DEFAULT_PAGE, "");
+                assertThat(fresh.items()).extracting("name").containsExactly("After");
+                releaseFill.countDown();
+                assertThat(fill.get(10, TimeUnit.SECONDS).items())
+                        .extracting("name")
+                        .containsExactly("Before");
+                assertThat(catalog.list(DEFAULT_PAGE, "")).isSameAs(fresh);
+            } finally {
+                releaseFill.countDown();
+            }
+        }
+    }
+
+    private void insertCatalogBot(long id, String name, String description, boolean published) {
+        jdbc.update(
+                "INSERT INTO "
+                        + SCHEMA
+                        + ".bots"
+                        + " (id, user_id, name, description, meta_prompt, type, published)"
+                        + " VALUES (?, ?, ?, ?, 'Private prompt', 'Professional', ?)",
+                id,
+                owner.id(),
+                name,
+                description,
+                published);
+    }
+
+    private static BotSettings published(BotSettings current, boolean published) {
+        return new BotSettings(
+                current.name(),
+                current.description(),
+                current.metaPrompt(),
+                current.type(),
+                current.greetingMessage(),
+                published);
     }
 
     @Test

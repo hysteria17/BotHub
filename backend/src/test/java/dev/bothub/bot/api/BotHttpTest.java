@@ -3,10 +3,14 @@ package dev.bothub.bot.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,6 +25,7 @@ import dev.bothub.bot.domain.BotPageQuery;
 import dev.bothub.bot.domain.BotPageQuery.Field;
 import dev.bothub.bot.domain.BotPageQuery.Order;
 import dev.bothub.bot.domain.BotSummary;
+import dev.bothub.bot.domain.CatalogBot;
 import dev.bothub.bot.persistence.Bot;
 import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.model.persistence.ModelRepository;
@@ -33,10 +38,14 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -78,6 +87,8 @@ class BotHttpTest {
     @MockitoBean private UserRepository users;
     @MockitoBean private BotRepository bots;
     @MockitoBean private ModelRepository models;
+    @MockitoBean private CacheManager cacheManager;
+    private final ConcurrentMapCache cache = spy(new ConcurrentMapCache("catalog"));
     private final Map<Long, Bot> stored = new LinkedHashMap<>();
     private MockMvc http;
     private MockHttpSession owner;
@@ -85,8 +96,161 @@ class BotHttpTest {
     private MockHttpSession admin;
     private MockHttpSession blocked;
 
+    @Test
+    void catalogReturnsMethodNotAllowedAfterCsrfValidation() throws Exception {
+        var visitor = new MockHttpSession();
+        for (String path : List.of(CatalogRoutes.COLLECTION, CatalogRoutes.COLLECTION + "/1")) {
+            problem(perform(visitor, post(path)), 403, "csrf_failed");
+            var unsupported = write(visitor, post(path));
+            problem(unsupported, 405, "method_not_allowed");
+            assertThat(unsupported.getResponse().getHeader("Allow")).contains("GET");
+        }
+    }
+
+    @Test
+    void anonymousCatalogDefaultsShareTheCacheAndHaveFreshResponseHeaders() throws Exception {
+        var query = new BotPageQuery(0, 25, List.of(new Order(Field.ID, false)));
+        when(bots.findCatalogPage(query, ""))
+                .thenReturn(
+                        List.of(new CatalogBot.Card("9007199254740994", "Study Bot", "Public")));
+        var first = http.perform(get(CatalogRoutes.COLLECTION)).andReturn().getResponse();
+        var second =
+                http.perform(
+                                get(CatalogRoutes.COLLECTION)
+                                        .param("q", "  ")
+                                        .param("page", "0")
+                                        .param("pageSize", "25")
+                                        .param("sort", "id"))
+                        .andReturn()
+                        .getResponse();
+
+        assertThat(first.getStatus()).isEqualTo(200);
+        assertThat(second.getStatus()).isEqualTo(200);
+        assertThat(first.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(second.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(first.getHeader("X-Request-ID")).isNotBlank();
+        assertThat(second.getHeader("X-Request-ID"))
+                .isNotBlank()
+                .isNotEqualTo(first.getHeader("X-Request-ID"));
+        assertThat(mapper.readTree(first.getContentAsString()))
+                .isEqualTo(
+                        mapper.readTree(
+                                """
+                {"items":[{"id":"9007199254740994","name":"Study Bot","description":"Public"}],
+                 "page":0,"pageSize":25,"hasNext":false}
+                """));
+        assertThat(second.getContentAsString()).isEqualTo(first.getContentAsString());
+        verify(bots, times(1)).findCatalogPage(query, "");
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void anonymousSearchReturnsAnEmptyPageWithEffectiveMetadata(CapturedOutput output)
+            throws Exception {
+        var query =
+                new BotPageQuery(
+                        3, 9, List.of(new Order(Field.NAME, true), new Order(Field.ID, false)));
+        when(bots.findCatalogPage(query, "synthetic search")).thenReturn(List.of());
+        var result =
+                http.perform(
+                                get(CatalogRoutes.COLLECTION)
+                                        .param("q", " synthetic search ")
+                                        .param("page", "3")
+                                        .param("pageSize", "9")
+                                        .param("sort", "-name"))
+                        .andReturn()
+                        .getResponse();
+        assertThat(result.getStatus()).isEqualTo(200);
+        assertThat(mapper.readTree(result.getContentAsString()))
+                .isEqualTo(
+                        mapper.readTree(
+                                """
+                        {"items":[],"page":3,"pageSize":9,"hasNext":false}
+                        """));
+        verify(bots).findCatalogPage(query, "synthetic search");
+        assertThat(output)
+                .contains("path=\"/api/v1/catalog/bots\"")
+                .doesNotContain("synthetic search");
+        verify(cache, never()).get(any());
+        verify(cache, never()).put(any(), any());
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void invalidCatalogQueriesAreRejectedBeforeCacheAccess() throws Exception {
+        var invalid =
+                List.of(
+                        get(CatalogRoutes.COLLECTION).param("extra", "1"),
+                        get(CatalogRoutes.COLLECTION).param("q", "a", "b"),
+                        get(CatalogRoutes.COLLECTION).param("page", "0", "1"),
+                        get(CatalogRoutes.COLLECTION).param("page", "2147483648"),
+                        get(CatalogRoutes.COLLECTION).param("page", "-1"),
+                        get(CatalogRoutes.COLLECTION).param("pageSize", "0"),
+                        get(CatalogRoutes.COLLECTION).param("pageSize", "101"),
+                        get(CatalogRoutes.COLLECTION).param("sort", "name,-name"),
+                        get(CatalogRoutes.COLLECTION).param("sort", "description"),
+                        get(CatalogRoutes.COLLECTION).param("q", "bad" + (char) 0));
+        for (var request : invalid) {
+            var response = http.perform(request).andReturn().getResponse();
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+            assertThat(response.getHeader("X-Request-ID")).isNotBlank();
+            assertThat(mapper.readTree(response.getContentAsString()).get("code").asString())
+                    .isEqualTo("invalid_query_parameter");
+        }
+        verify(cache, never()).get(any());
+        verify(cache, never()).put(any(), any());
+        verifyNoInteractions(users);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "01", "oops", "9223372036854775808"})
+    void invalidCatalogIdsUseProblemDetails(String id) throws Exception {
+        var response = http.perform(get(CatalogRoutes.DETAIL, id)).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(mapper.readTree(response.getContentAsString()).get("code").asString())
+                .isEqualTo("invalid_bot_id");
+        verify(cache, never()).get(any());
+        verify(cache, never()).put(any(), any());
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void anonymousDetailsUseOnlyPublicFieldsAndHideUnpublishedBots(CapturedOutput output)
+            throws Exception {
+        when(bots.findPublished(1))
+                .thenReturn(
+                        Optional.of(
+                                new CatalogBot("1", "Study Bot", "Public", "Synthetic author")));
+        var published = http.perform(get(CatalogRoutes.DETAIL, "1")).andReturn().getResponse();
+        assertThat(published.getStatus()).isEqualTo(200);
+        assertThat(published.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(published.getHeader("X-Request-ID")).isNotBlank();
+        assertThat(mapper.readTree(published.getContentAsString()))
+                .isEqualTo(
+                        mapper.readTree(
+                                """
+                {"id":"1","name":"Study Bot","description":"Public","author":"Synthetic author"}
+                """));
+
+        var unpublished = http.perform(get(CatalogRoutes.DETAIL, "2")).andReturn().getResponse();
+        var missing = http.perform(get(CatalogRoutes.DETAIL, "3")).andReturn().getResponse();
+        assertThat(unpublished.getStatus()).isEqualTo(404);
+        assertThat(missing.getStatus()).isEqualTo(404);
+        assertThat(unpublished.getContentAsString()).isEqualTo(missing.getContentAsString());
+        assertThat(mapper.readTree(missing.getContentAsString()).get("code").asString())
+                .isEqualTo("bot_not_found");
+        assertThat(output)
+                .contains("path=\"/api/v1/catalog/bots/{botId}\"")
+                .doesNotContain("Synthetic author");
+        verify(cache, never()).get(any());
+        verify(cache, never()).put(any(), any());
+        verifyNoInteractions(users);
+    }
+
     @BeforeEach
     void prepare() {
+        when(cacheManager.getCache(anyString())).thenReturn(cache);
         http =
                 MockMvcBuilders.webAppContextSetup(context)
                         .addFilters(requestLogging, securityFilters)

@@ -11,6 +11,7 @@ import dev.bothub.bot.persistence.BotRepository;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,9 +20,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class BotManagement {
     private final BotRepository bots;
 
-    BotManagement(BotRepository bots) {
+    private final ApplicationEventPublisher events;
+
+    BotManagement(BotRepository bots, ApplicationEventPublisher events) {
         this.bots = bots;
+        this.events = events;
     }
+
+    public record CatalogChanged() {}
 
     public Page list(Account account, BotPageQuery query) {
         var rows = bots.findPage(query, ownerScope(account));
@@ -48,14 +54,26 @@ public class BotManagement {
     @Transactional
     public BotDetails update(Account account, long id, UnaryOperator<BotSettings> patch) {
         Bot bot = lock(account, id);
-        bot.update(patch.apply(bot.settings()));
+        BotSettings before = bot.settings();
+        BotSettings after = patch.apply(before);
+        bot.update(after);
         save(bot);
+        if (before.published() != after.published()
+                || (after.published()
+                        && (!before.name().equals(after.name())
+                                || !before.description().equals(after.description())))) {
+            events.publishEvent(new CatalogChanged());
+        }
         return bot.details();
     }
 
     @Transactional
     public void delete(Account account, long id) {
-        bots.delete(lock(account, id));
+        Bot bot = lock(account, id);
+        bots.delete(bot);
+        if (bot.settings().published()) {
+            events.publishEvent(new CatalogChanged());
+        }
     }
 
     private Bot lock(Account account, long id) {

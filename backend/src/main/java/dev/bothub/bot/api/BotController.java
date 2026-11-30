@@ -3,13 +3,10 @@ package dev.bothub.bot.api;
 import dev.bothub.bot.api.BotErrors.InvalidInput;
 import dev.bothub.bot.application.BotManagement;
 import dev.bothub.bot.domain.BotDetails;
-import dev.bothub.bot.domain.BotPageQuery;
-import dev.bothub.bot.domain.BotPageQuery.Field;
-import dev.bothub.bot.domain.BotPageQuery.Order;
 import dev.bothub.http.CollectionQuery;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
-import java.util.Map;
+import java.util.Set;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,8 +20,6 @@ import tools.jackson.databind.JsonNode;
 
 @RestController
 class BotController {
-    private static final Map<String, Field> SORT_FIELDS =
-            Map.of("id", Field.ID, "name", Field.NAME);
     private final BotManagement bots;
 
     BotController(BotManagement bots) {
@@ -33,19 +28,8 @@ class BotController {
 
     @GetMapping(BotRequest.COLLECTION)
     BotManagement.Page list(HttpServletRequest request) {
-        var query =
-                CollectionQuery.parse(
-                        request.getParameterMap(),
-                        SORT_FIELDS,
-                        Field.ID,
-                        () -> new InvalidInput(BotErrors.INVALID_QUERY));
-        var order =
-                query.order().stream()
-                        .map(term -> new Order(term.field(), term.descending()))
-                        .toList();
         return bots.list(
-                BotRequest.account(request),
-                new BotPageQuery(query.page(), query.pageSize(), order));
+                BotRequest.account(request), BotQueries.page(request.getParameterMap(), Set.of()));
     }
 
     @GetMapping(BotRequest.DETAIL)
