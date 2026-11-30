@@ -113,7 +113,15 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 6. Start and continue a basic chat
 
+**Status — Completed.**
+
 **Story.** As a signed-in user, I can open a chat with a published character, choose an available model, send messages, and return to my saved conversation.
+
+**API contract.** [OpenAPI YAML](openapi.yaml) defines model selection at `GET /api/v1/chat-models`, conversation and history retrieval at `GET /api/v1/bots/{botId}/conversations/current`, and synchronous message submission at `POST /api/v1/bots/{botId}/conversations/current/messages`. It covers saved model selection, overlapping sends, and recovery after a provider failure.
+
+**Implementation plan.** [Slice 6 implementation plan](slice-6-implementation-plan.md) · [Frontend follow-up](slice-6-frontend-follow-up.md).
+
+**Scope decisions.** Slice 6 follows the published-bot story. The draft MVP's unpublished direct-access exercise and user-initiated history deletion remain outside this slice. Charging and cost display are specified in slice 7.
 
 **Acceptance criteria**
 
@@ -143,5 +151,4 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 - Deliver **1 → 2 → 3 → 4 → 5** for administrator sign-in, regular user accounts, model setup, bot management, and the public catalog. Implement basic chat in **6**, then add charging in **7**.
 - The first administrator is created by the initial Flyway migration. Define the environment variable names and how the migration receives the bootstrap values in slice 1. Choose a local model for slice 3 and create a sample bot through the management interface in slice 4.
-- Define chat concurrency, retry behavior, and endpoint contracts during implementation. Verify the documented deletion cascades as dependent tables are added.
 - Track the specification's educational exercises separately from this delivery sequence. Resolve any open access rules in the affected product and endpoint specifications.

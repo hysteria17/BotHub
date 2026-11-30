@@ -28,8 +28,13 @@ class BotController {
 
     @GetMapping(BotRequest.COLLECTION)
     BotManagement.Page list(HttpServletRequest request) {
-        return bots.list(
-                BotRequest.account(request), BotQueries.page(request.getParameterMap(), Set.of()));
+        var parameters = request.getParameterMap();
+        var query = BotQueries.page(parameters, Set.of("scope"));
+        boolean mine = parameters.containsKey("scope");
+        if (mine && !"mine".equals(parameters.get("scope")[0])) {
+            throw BotQueries.invalidQuery();
+        }
+        return bots.list(BotRequest.account(request), query, mine);
     }
 
     @GetMapping(BotRequest.DETAIL)

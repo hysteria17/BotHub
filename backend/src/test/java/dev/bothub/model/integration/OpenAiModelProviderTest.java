@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -109,6 +110,27 @@ class OpenAiModelProviderTest {
         when(transport.<byte[]>sendAsync(any(), any())).thenReturn(incomplete);
         assertFailure(Failure.PROVIDER_TIMEOUT, Duration.ofMillis(5));
         assertThat(incomplete.isCancelled()).isTrue();
+    }
+
+    @Test
+    void countsReplyValidationAgainstTheProviderDeadline() {
+        respond(200, VALID_REPLY);
+        var now = new AtomicLong();
+        var validatingMapper = mock(ObjectMapper.class);
+        when(validatingMapper.writeValueAsString(any())).thenReturn("{}");
+        when(validatingMapper.readTree(any(byte[].class)))
+                .thenAnswer(
+                        invocation -> {
+                            now.set(Duration.ofSeconds(60).toNanos());
+                            return mapper.readTree(invocation.<byte[]>getArgument(0));
+                        });
+        var provider =
+                new OpenAiModelProvider(
+                        validatingMapper, transport, Duration.ofSeconds(60), now::get);
+        assertThatThrownBy(() -> provider.complete(new Connection(BASE, "", "model"), List.of()))
+                .isInstanceOfSatisfying(
+                        ModelOperationException.class,
+                        error -> assertThat(error.failure()).isEqualTo(Failure.PROVIDER_TIMEOUT));
     }
 
     private void assertFailure(Failure failure, Duration deadline) {

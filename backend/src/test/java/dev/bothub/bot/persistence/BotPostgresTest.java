@@ -311,16 +311,20 @@ class BotPostgresTest {
                         BotOperationException.class,
                         error -> assertThat(error.failure()).isEqualTo(Failure.NOT_FOUND));
 
-        var first = bots.list(owner, new BotPageQuery(0, 1, NAME_ORDER));
+        var first = bots.list(owner, new BotPageQuery(0, 1, NAME_ORDER), false);
         assertThat(first.items()).extracting("id").containsExactly(alpha.id());
         assertThat(first.hasNext()).isTrue();
-        var second = bots.list(owner, new BotPageQuery(1, 1, NAME_ORDER));
+        var second = bots.list(owner, new BotPageQuery(1, 1, NAME_ORDER), false);
         assertThat(second.items()).extracting("id").containsExactly(zulu.id());
         assertThat(second.hasNext()).isFalse();
-        assertThat(bots.list(administrator, new BotPageQuery(0, 2, NAME_ORDER)).items())
+        assertThat(bots.list(administrator, new BotPageQuery(0, 2, NAME_ORDER), false).items())
                 .extracting("id")
                 .containsExactly(alpha.id(), beta.id());
-        var beyond = bots.list(owner, new BotPageQuery(Integer.MAX_VALUE, 100, NAME_ORDER));
+        var adminBot = bots.create(administrator, settings("Gamma"));
+        var adminFirst = bots.list(administrator, new BotPageQuery(0, 1, NAME_ORDER), true);
+        assertThat(adminFirst.items()).extracting("id").containsExactly(adminBot.id());
+        assertThat(adminFirst.hasNext()).isFalse();
+        var beyond = bots.list(owner, new BotPageQuery(Integer.MAX_VALUE, 100, NAME_ORDER), false);
         assertThat(beyond.items()).isEmpty();
         assertThat(beyond.page()).isEqualTo(Integer.MAX_VALUE);
         assertThat(beyond.hasNext()).isFalse();

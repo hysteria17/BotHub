@@ -1,12 +1,14 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { HookRender } from "../test/HookRender";
 import { ModelForm } from "./ModelForm";
-import { ModelsTab } from "./ModelsTab";
+import { ModelManagement } from "./ModelManagement";
 import type { SavedModel } from "./modelApi";
 
 type ElementProps = {
   children?: ReactNode | ((attributes: { id: string }) => ReactNode);
+  "aria-label"?: string;
   disabled?: boolean;
   label?: string;
   role?: string;
@@ -73,6 +75,113 @@ const model: SavedModel = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("retries the list and opens the matching current details directly in Edit", async () => {
+  const freeModel = {
+    ...model,
+    id: "2",
+    name: "free-model",
+    requestCostBotties: 0,
+    providerName: null,
+  };
+  const current = { ...freeModel, providerName: "Updated provider" };
+  const page = {
+    items: [model, freeModel],
+    page: 0,
+    pageSize: 25,
+    hasNext: false,
+  };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(Response.json(page))
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(Response.json(current));
+  vi.stubGlobal("fetch", fetchMock);
+  const props = { onDenied: vi.fn(), onSessionEnded: vi.fn() };
+  const view = new HookRender(() => ModelManagement(props));
+  view.render();
+  await settle();
+  expect(text(view.render())).toContain("Could not load models.");
+  button(view.render(), "Try again").onClick!();
+  view.render();
+  await settle();
+
+  const tree = view.render();
+  const markup = renderToStaticMarkup(tree);
+  expect(markup.indexOf("Add model")).toBeLessThan(markup.indexOf(model.name));
+  expect(markup).not.toContain('role="tab"');
+  expect(markup).toContain(model.apiBaseUrl);
+  expect(markup).toContain("2 Botties");
+  expect(markup).toContain("Sample provider");
+  expect(markup).toContain("0 Botties");
+  expect(markup).toContain("Unspecified");
+  const edit = elements(tree).find(
+    ({ props }) => props["aria-label"] === `Edit ${freeModel.name}`,
+  );
+  expect(edit?.props.children).toBe("Edit");
+  edit!.props.onClick!();
+  view.render();
+  await settle();
+  expect(text(view.render())).toContain("Could not load the model.");
+  button(view.render(), "Try again").onClick!();
+  view.render();
+  await settle();
+  const form = elements(view.render()).find(({ type }) => type === ModelForm)!;
+  const formProps = form.props as unknown as Parameters<typeof ModelForm>[0];
+  expect(formProps.model).toEqual(current);
+  formProps.onCancel();
+  expect(button(view.render(), "Add model")).toBeDefined();
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    "/api/v1/models?page=0",
+    "/api/v1/models?page=0",
+    "/api/v1/models/2",
+    "/api/v1/models/2",
+  ]);
+});
+
+it("adds from an empty list and reloads the list after a successful save", async () => {
+  const empty = { items: [], page: 0, pageSize: 25, hasNext: false };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(empty))
+    .mockResolvedValueOnce(Response.json({ token: "create" }))
+    .mockResolvedValueOnce(Response.json(model, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...empty, items: [model] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const props = { onDenied: vi.fn(), onSessionEnded: vi.fn() };
+  const view = new HookRender(() => ModelManagement(props));
+  view.render();
+  await settle();
+  expect(text(view.render())).toContain("No models on this page.");
+  button(view.render(), "Add model").onClick!();
+  const form = elements(view.render()).find(({ type }) => type === ModelForm)!;
+  const formProps = form.props as unknown as Parameters<typeof ModelForm>[0];
+  expect(formProps.model).toBeUndefined();
+  const formView = new HookRender(() => ModelForm(formProps));
+  field(formView.render(), "API base URL").onChange!({
+    target: { value: model.apiBaseUrl },
+  });
+  field(formView.render(), "Model identifier").onChange!({
+    target: { value: model.name },
+  });
+  submit(formView.render());
+  await settle();
+
+  expect(text(view.render())).toContain("Model saved.");
+  await settle();
+  expect(button(view.render(), model.name)).toBeDefined();
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    "/api/v1/models?page=0",
+    "/api/v1/auth/csrf-token",
+    "/api/v1/models",
+    "/api/v1/models?page=0",
+  ]);
+  expect(fetchMock.mock.calls[2][1]).toMatchObject({
+    method: "POST",
+    headers: { "X-CSRF-TOKEN": "create" },
+  });
+});
+
 it("paginates, loads saved details, and requires confirmation before deleting and refreshing", async () => {
   const lastModel = { ...model, id: "2", name: "last model" };
   const firstPage = { items: [model], page: 0, pageSize: 25, hasNext: true };
@@ -93,7 +202,7 @@ it("paginates, loads saved details, and requires confirmation before deleting an
     .mockResolvedValueOnce(Response.json({ ...firstPage, hasNext: false }));
   vi.stubGlobal("fetch", fetchMock);
   const props = { onDenied: vi.fn(), onSessionEnded: vi.fn() };
-  const view = new HookRender(() => ModelsTab(props));
+  const view = new HookRender(() => ModelManagement(props));
 
   expect(text(view.render())).toContain("Loading models…");
   await settle();
@@ -149,7 +258,7 @@ it.each([
       vi.fn().mockResolvedValue(Response.json({ code }, { status })),
     );
     const props = { onDenied: vi.fn(), onSessionEnded: vi.fn() };
-    const view = new HookRender(() => ModelsTab(props));
+    const view = new HookRender(() => ModelManagement(props));
     view.render();
     await settle();
     expect(props[callback]).toHaveBeenCalledOnce();
@@ -262,7 +371,7 @@ it("reports a model that disappears between listing and opening", async () => {
     .mockResolvedValueOnce(Response.json(emptyPage));
   vi.stubGlobal("fetch", fetchMock);
   const props = { onDenied: vi.fn(), onSessionEnded: vi.fn() };
-  const view = new HookRender(() => ModelsTab(props));
+  const view = new HookRender(() => ModelManagement(props));
   view.render();
   await settle();
   button(view.render(), model.name).onClick!();

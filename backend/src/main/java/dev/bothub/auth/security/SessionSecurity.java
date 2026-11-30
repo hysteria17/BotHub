@@ -5,6 +5,7 @@ import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.auth.application.AccountAuthentication;
 import dev.bothub.bot.api.BotRequest;
 import dev.bothub.bot.api.CatalogRoutes;
+import dev.bothub.chat.api.ChatRoutes;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -106,7 +107,8 @@ class SessionSecurity {
                                         .requestMatchers(
                                                 request ->
                                                         ModelRequest.route(request) != null
-                                                                || BotRequest.route(request)
+                                                                || BotRequest.route(request) != null
+                                                                || ChatRoutes.route(request)
                                                                         != null)
                                         .authenticated()
                                         .anyRequest()

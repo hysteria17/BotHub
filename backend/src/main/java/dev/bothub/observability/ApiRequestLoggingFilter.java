@@ -3,6 +3,7 @@ package dev.bothub.observability;
 import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.bot.api.BotRequest;
 import dev.bothub.bot.api.CatalogRoutes;
+import dev.bothub.chat.api.ChatRoutes;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -85,6 +86,10 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         String botRoute = BotRequest.route(request);
         if (botRoute != null) {
             return botRoute;
+        }
+        String chatRoute = ChatRoutes.route(request);
+        if (chatRoute != null) {
+            return chatRoute;
         }
         String catalogRoute = CatalogRoutes.route(request);
         if (catalogRoute != null) {

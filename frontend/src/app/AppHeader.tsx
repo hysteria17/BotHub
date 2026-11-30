@@ -45,6 +45,7 @@ export function AppHeader({
       {session.kind === "allowed" && (
         <nav aria-label="Account">
           <a href="/account">Account</a>
+          <a href="/bots">My Bots</a>
           {session.account.isAdmin && <a href="/admin">Administration</a>}
           <button type="button" disabled={pending} onClick={handleSignOut}>
             {pending ? "Signing out…" : "Sign out"}

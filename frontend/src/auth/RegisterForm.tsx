@@ -72,7 +72,10 @@ export function RegistrationFields({ errors }: { errors: FieldError[] }) {
   });
 }
 
-export function RegisterForm() {
+export function RegisterForm({ returnPath }: { returnPath?: string }) {
+  const next = returnPath
+    ? new URLSearchParams({ next: returnPath }).toString()
+    : "";
   const inFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -100,7 +103,9 @@ export function RegisterForm() {
         String(data.get("passwordConfirmation")),
       );
       form.reset();
-      window.location.assign("/sign-in?registered=1");
+      window.location.assign(
+        next ? `/sign-in?registered=1&${next}` : "/sign-in?registered=1",
+      );
     } catch (error) {
       setFeedback(registrationFeedback(error));
       setSubmitting(false);
@@ -119,7 +124,7 @@ export function RegisterForm() {
         </button>
       </form>
       <p>
-        <a href="/sign-in">Sign in</a>
+        <a href={next ? `/sign-in?${next}` : "/sign-in"}>Sign in</a>
       </p>
     </section>
   );

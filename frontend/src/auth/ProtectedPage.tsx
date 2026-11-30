@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type SubmitEvent } from "react";
 import { BotManagement } from "../bots/BotManagement";
-import { ModelsTab } from "../models/ModelsTab";
+import { ModelManagement } from "../models/ModelManagement";
 import {
   ApiError,
   updateUsername,
@@ -13,27 +13,41 @@ export function ProtectedPage({
   session,
   adminOnly,
   showBots = false,
+  requestAllBots = false,
   onAccountUpdated,
   onSessionEnded,
 }: {
   session: AccountAccess;
   adminOnly: boolean;
   showBots?: boolean;
+  requestAllBots?: boolean;
   onAccountUpdated: (account: Account) => void;
   onSessionEnded: () => void;
 }) {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
+  const allBots =
+    requestAllBots &&
+    !denied &&
+    session.kind === "allowed" &&
+    session.account.isAdmin;
 
   return (
     <section className="auth-panel" aria-labelledby="protected-title">
       <h2 id="protected-title">
-        {showBots ? "Bots" : adminOnly ? "Administration" : "Account"}
+        {showBots
+          ? allBots
+            ? "All bots"
+            : "My Bots"
+          : adminOnly
+            ? "Administration"
+            : "Account"}
       </h2>
       <ProtectedContent
         access={denied ? { kind: "denied" } : session}
         adminOnly={adminOnly}
         showBots={showBots}
+        requestAllBots={allBots}
         onDenied={onDenied}
         onAccountUpdated={onAccountUpdated}
         onSessionEnded={onSessionEnded}
@@ -46,6 +60,7 @@ export function ProtectedContent({
   access,
   adminOnly,
   showBots = false,
+  requestAllBots = false,
   onAccountUpdated,
   onDenied,
   onSessionEnded,
@@ -53,6 +68,7 @@ export function ProtectedContent({
   access: AccountAccess;
   adminOnly: boolean;
   showBots?: boolean;
+  requestAllBots?: boolean;
   onAccountUpdated: (account: Account) => void;
   onDenied: () => void;
   onSessionEnded: () => void;
@@ -68,6 +84,7 @@ export function ProtectedContent({
           account={routeAccess.account}
           adminOnly={adminOnly}
           showBots={showBots}
+          allBots={requestAllBots && routeAccess.account.isAdmin}
           onAccountUpdated={onAccountUpdated}
           onDenied={onDenied}
           onSessionEnded={onSessionEnded}
@@ -100,6 +117,7 @@ function SignedInContent({
   account,
   adminOnly,
   showBots,
+  allBots,
   onAccountUpdated,
   onDenied,
   onSessionEnded,
@@ -107,6 +125,7 @@ function SignedInContent({
   account: Account;
   adminOnly: boolean;
   showBots: boolean;
+  allBots: boolean;
   onAccountUpdated: (account: Account) => void;
   onDenied: () => void;
   onSessionEnded: () => void;
@@ -156,15 +175,26 @@ function SignedInContent({
   return (
     <>
       <p>Signed in as {account.username}.</p>
-      {!showBots && (
-        <p>
-          <a href="/bots">Manage bots</a>
-        </p>
-      )}
       {showBots ? (
-        <BotManagement onDenied={onDenied} onSessionEnded={onSessionEnded} />
+        <>
+          {account.isAdmin && (
+            <p>
+              {allBots ? (
+                <a href="/bots">My Bots</a>
+              ) : (
+                <a href="/bots?view=all">All bots</a>
+              )}
+            </p>
+          )}
+          <BotManagement
+            key={String(allBots)}
+            allBots={allBots}
+            onDenied={onDenied}
+            onSessionEnded={onSessionEnded}
+          />
+        </>
       ) : adminOnly ? (
-        <ModelsTab onDenied={onDenied} onSessionEnded={onSessionEnded} />
+        <ModelManagement onDenied={onDenied} onSessionEnded={onSessionEnded} />
       ) : (
         <>
           <p>

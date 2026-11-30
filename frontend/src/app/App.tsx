@@ -5,6 +5,8 @@ import { BotCatalog } from "../catalog/BotCatalog";
 import { BotDetail } from "../catalog/BotDetail";
 import "../catalog/catalog.css";
 import { useAccountSession } from "../auth/useAccountSession";
+import { ChatPage } from "../chat/ChatPage";
+import { chatReturnPath, chatRoute } from "../chat/chatPaths";
 import { AppHeader } from "./AppHeader";
 
 export function App({
@@ -15,14 +17,27 @@ export function App({
   search?: string;
 }) {
   const detail = /^\/catalog\/bots\/([^/]+)$/.exec(pathname);
-  const publicCatalog = pathname === "/" || detail !== null;
+  const chat = chatRoute.exec(pathname);
+  const returnPath = chatReturnPath(search);
+  const signInLocation = chat
+    ? `/sign-in?${new URLSearchParams({ next: pathname })}`
+    : undefined;
+  const allBots =
+    pathname === "/bots" && new URLSearchParams(search).get("view") === "all";
   const protectedRoute =
-    pathname === "/admin" || pathname === "/account" || pathname === "/bots";
-  const { session, retry, updateAccount, endSession } =
-    useAccountSession(protectedRoute);
+    chat !== null ||
+    pathname === "/admin" ||
+    pathname === "/account" ||
+    pathname === "/bots";
+  const { session, retry, updateAccount, endSession } = useAccountSession(
+    protectedRoute,
+    signInLocation,
+  );
+
+  const authForm = pathname !== "/" && detail === null && !protectedRoute;
 
   return (
-    <main className={publicCatalog ? "app catalog-app" : "app"}>
+    <main className={authForm ? "app app-narrow" : "app"}>
       <AppHeader
         session={session}
         onRetry={retry}
@@ -32,6 +47,13 @@ export function App({
         <BotCatalog search={search} />
       ) : detail ? (
         <BotDetail botId={decodeBotId(detail[1])} />
+      ) : chat ? (
+        <ChatPage
+          key={pathname}
+          botId={decodeBotId(chat[1])}
+          session={session}
+          onSessionEnded={endSession}
+        />
       ) : pathname === "/admin" ||
         pathname === "/account" ||
         pathname === "/bots" ? (
@@ -39,14 +61,16 @@ export function App({
           key={pathname}
           adminOnly={pathname === "/admin"}
           showBots={pathname === "/bots"}
+          requestAllBots={allBots}
           session={session}
           onAccountUpdated={updateAccount}
           onSessionEnded={endSession}
         />
       ) : pathname === "/register" ? (
-        <RegisterForm />
+        <RegisterForm returnPath={returnPath} />
       ) : (
         <SignInForm
+          returnPath={returnPath}
           registered={new URLSearchParams(search).get("registered") === "1"}
         />
       )}

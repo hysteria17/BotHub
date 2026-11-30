@@ -1,7 +1,3 @@
-.app.catalog-app {
-  max-width: 54rem;
-}
-
 .catalog {
   display: grid;
   gap: 1.25rem;

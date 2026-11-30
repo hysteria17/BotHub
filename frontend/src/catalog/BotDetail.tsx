@@ -1,3 +1,4 @@
+import { chatPath } from "../chat/chatPaths";
 import { detailPath, type CatalogBot } from "./catalogApi";
 import { useCatalogRequest } from "./useCatalogRequest";
 
@@ -22,7 +23,7 @@ export function BotDetail({ botId }: { botId: string }) {
           <h2>{result.data.name}</h2>
           <p>By {result.data.author}</p>
           <p className="catalog-description">{result.data.description}</p>
-          <button type="button">Start chat</button>
+          <a href={chatPath(result.data.id)}>Start chat</a>
         </>
       )}
     </section>

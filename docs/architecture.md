@@ -42,7 +42,7 @@ The bootstrap administrator, registration, and sign-in share Spring Security's s
 
 Protected account operations read the current blocked flag. Protected writes check the session and account before CSRF. Sign-in rewards and username edits acquire a write lock on the same account row and commit changes before returning an account response. Sign-out invalidates the requesting session and expires its cookie.
 
-Bot management requires a valid session for an active account. On creation, the backend sets `bots.user_id` from the signed-in account. For regular users, the backend filters the management list by that owner ID and checks ownership on every management detail, update, and delete request. Administrators can list and manage all bots. Updates preserve the stored owner. [Bot management permissions](product-specification.md#bot-management)
+Bot management requires a valid session for an active account. On creation, the backend sets `bots.user_id` from the signed-in account. For regular users, the backend filters the management list by that owner ID and checks ownership on every management detail, update, and delete request. Administrators can list and manage all bots. The shared header’s **My Bots** link opens a list filtered to the session account before pagination. Administrators can switch to **All bots** from that page. Updates preserve the stored owner. [Bot management permissions](product-specification.md#bot-management)
 
 ## Public catalog
 
@@ -54,9 +54,19 @@ Spring Cache stores the current page 0 with 25 items, ID ascending, and empty se
 
 Publishing, unpublishing, deleting a published bot, or changing its public name or description switches to a new cache key after commit. Each backend start also starts with a new key. A read that overlaps a catalog write uses the key it started with, and Redis expires entries under retired keys using their normal TTL. The key switch works independently of Redis availability. Cache read or fill failures fall back to PostgreSQL and log a warning without exception details. The Redis connection and command timeouts are both 250 milliseconds.
 
+## Basic chat
+
+An active account can open a published bot’s chat and select any saved model. The selector exposes model IDs and names. Chat history belongs to the requesting account, including for administrators. A read uses a PostgreSQL repeatable-read snapshot for publication, the saved model selection, and the requested history page. An empty read creates no records.
+
+The local backend uses an in-memory send slot per account and bot, and PostgreSQL enforces one conversation per pair. A short acceptance transaction takes shared locks on the bot and model while it captures the system prompt and provider connection, reads earlier messages by numeric ID, and saves the user message and selection. After commit, the synchronous provider call uses the captured context and runs outside the transaction. The 60-second deadline covers the response body and validation. A second short transaction saves a valid assistant reply before the API reports success. A provider error or timeout leaves the accepted user message and selection saved. Bottie charging begins in slice 7.
+
+Deleting a model clears live references through the foreign keys while preserving recorded assistant model names. An in-flight reply can still commit with its original model name and a cleared reference. Deleting a bot cascades to its chat histories. Unpublishing hides its chats while allowing accepted sends to finish.
+
+The chat page follows pagination for both history and models. It reloads history after unsuccessful sends and leaves subsequent submissions to the user. A chat sign-in redirect carries the local chat path through sign-in and registration.
+
 ## Logging
 
-The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model, bot management, and public bot detail routes use the `/api/v1/models/{modelId}`, `/api/v1/bots/{botId}`, and `/api/v1/catalog/bots/{botId}` templates, including requests that security rejects before handler mapping.
+The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model, bot management, and public bot detail routes use the `/api/v1/models/{modelId}`, `/api/v1/bots/{botId}`, and `/api/v1/catalog/bots/{botId}` templates. Chat request logs use the three routes from the API contract. These routes are also recorded for requests that security rejects before handler mapping.
 
 Application log fields use internal account and model IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, query strings, bot content, model settings, and provider payloads. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email addresses, bot names, and model identifiers. See the [console format settings](../README.md#backend-logs).
 
@@ -64,7 +74,7 @@ Application log fields use internal account and model IDs and omit emails, usern
 
 Follow the [API conventions](api-conventions.md) for versioning, HTTP methods, JSON representations, errors, collection queries, authentication, and retries.
 
-Chat requests may wait up to the specified 60 seconds for the model. Return a timeout or sanitized provider error to the client. Persist conversation history according to the product specification.
+The [OpenAPI contract](openapi.yaml) defines the chat selector, paginated history, synchronous send, and sanitized provider errors.
 
 ## Database and state
 

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { restoreSession, type Account, type AccountAccess } from "./authApi";
 
-export function useAccountSession(protectedRoute: boolean) {
+export function useAccountSession(
+  protectedRoute: boolean,
+  signInLocation = "/sign-in",
+) {
   const [session, setSession] = useState<AccountAccess>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -11,11 +14,11 @@ export function useAccountSession(protectedRoute: boolean) {
       if (controller.signal.aborted) return;
       setSession(restored);
       if (protectedRoute && restored.kind === "sign-in-required") {
-        window.location.replace("/sign-in");
+        window.location.replace(signInLocation);
       }
     });
     return () => controller.abort();
-  }, [attempt, protectedRoute]);
+  }, [attempt, protectedRoute, signInLocation]);
 
   function retry() {
     setSession({ kind: "loading" });
@@ -32,8 +35,8 @@ export function useAccountSession(protectedRoute: boolean) {
 
   const endSession = useCallback(() => {
     setSession({ kind: "sign-in-required" });
-    window.location.replace("/sign-in");
-  }, []);
+    window.location.replace(signInLocation);
+  }, [signInLocation]);
 
   return { session, retry, updateAccount, endSession };
 }

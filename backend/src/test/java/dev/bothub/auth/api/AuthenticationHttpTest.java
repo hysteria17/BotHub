@@ -15,6 +15,7 @@ import dev.bothub.auth.application.EmailAlreadyRegisteredException;
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
 import dev.bothub.bot.persistence.BotRepository;
+import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
 import jakarta.servlet.http.Cookie;
@@ -74,6 +75,7 @@ class AuthenticationHttpTest {
     @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository models;
+    @MockitoBean private ChatTransactions chats;
 
     private MockMvc http;
     private User user;

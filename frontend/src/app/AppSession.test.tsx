@@ -76,12 +76,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 it.each([
   { role: "anonymous", status: 401, isAdmin: false, paths: ["/sign-in"] },
-  { role: "regular account", status: 200, isAdmin: false, paths: ["/account"] },
+  {
+    role: "regular account",
+    status: 200,
+    isAdmin: false,
+    paths: ["/account", "/bots"],
+  },
   {
     role: "administrator",
     status: 200,
     isAdmin: true,
-    paths: ["/account", "/admin"],
+    paths: ["/account", "/bots", "/admin"],
   },
 ])(
   "renders the exact header actions for $role",
@@ -100,6 +105,7 @@ it.each([
     expect(
       [...markup.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
     ).toEqual(["/", ...paths]);
+    expect(markup.includes('href="/bots">My Bots</a>')).toBe(status === 200);
     expect(Boolean(control(tree, "Sign out"))).toBe(status === 200);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([me]);
   },

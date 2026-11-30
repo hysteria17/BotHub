@@ -9,9 +9,13 @@ body {
 }
 
 .app {
-  max-width: 26rem;
+  max-width: 54rem;
   margin: clamp(2rem, 10vh, 7rem) auto;
   padding: 0 1rem;
+}
+
+.app.app-narrow {
+  max-width: 26rem;
 }
 
 .app h1 {

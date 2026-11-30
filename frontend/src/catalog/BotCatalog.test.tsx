@@ -196,8 +196,7 @@ it("retries a failed search and ignores a superseded response", async () => {
   expect(elements(tree).some(({ type }) => type === "ul")).toBe(false);
 });
 
-it("loads direct bot details and leaves the visitor in place on Start chat", async () => {
-  const location = installLocation();
+it("links directly from a published bot to its chat page", async () => {
   const fetchMock = installFetch(
     Response.json({ ...card, author: "<Synthetic author>" }),
   );
@@ -211,10 +210,9 @@ it("loads direct bot details and leaves the visitor in place on Start chat", asy
   expect(markup).toContain("By &lt;Synthetic author&gt;");
   expect(markup).toContain("&lt;script&gt;Public description&lt;/script&gt;");
   expect(markup).toContain('href="/"');
-  const startChat = button(tree, "Start chat");
-  expect(startChat.disabled).toBeFalsy();
-  startChat.onClick?.();
-  expect(location.history.pushState).not.toHaveBeenCalled();
+  expect(markup).toContain(
+    `href="/catalog/bots/${card.id}/chat">Start chat</a>`,
+  );
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     `${endpoint}/${card.id}`,
   ]);

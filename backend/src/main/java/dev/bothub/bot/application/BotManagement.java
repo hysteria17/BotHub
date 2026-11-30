@@ -29,8 +29,9 @@ public class BotManagement {
 
     public record CatalogChanged() {}
 
-    public Page list(Account account, BotPageQuery query) {
-        var rows = bots.findPage(query, ownerScope(account));
+    public Page list(Account account, BotPageQuery query, boolean mine) {
+        Long ownerId = mine ? Long.valueOf(account.id()) : ownerScope(account);
+        var rows = bots.findPage(query, ownerId);
         return new Page(
                 rows.stream().limit(query.pageSize()).toList(),
                 query.page(),

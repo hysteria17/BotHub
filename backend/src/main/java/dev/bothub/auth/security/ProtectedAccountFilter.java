@@ -4,6 +4,7 @@ import dev.bothub.auth.api.ApiProblem;
 import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.auth.application.AccountAuthentication;
 import dev.bothub.bot.api.BotRequest;
+import dev.bothub.chat.api.ChatRoutes;
 import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -43,7 +44,8 @@ final class ProtectedAccountFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !PROTECTED_WRITES.matches(request)
                 && ModelRequest.route(request) == null
-                && BotRequest.route(request) == null;
+                && BotRequest.route(request) == null
+                && ChatRoutes.route(request) == null;
     }
 
     @Override
@@ -65,6 +67,9 @@ final class ProtectedAccountFilter extends OncePerRequestFilter {
                 var account = accounts.currentAccount(userId);
                 if (BotRequest.route(request) != null) {
                     BotRequest.accountResolved(request, account);
+                }
+                if (ChatRoutes.route(request) != null) {
+                    ChatRoutes.accountResolved(request, account);
                 }
             }
         } catch (AuthenticationCredentialsNotFoundException error) {

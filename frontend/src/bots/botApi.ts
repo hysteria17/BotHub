@@ -29,8 +29,10 @@ export type BotCreate = Pick<
 };
 export type BotPatch = Partial<Omit<ManagedBot, "id" | "ownerId">>;
 
-export function listBots(page: number, signal: AbortSignal) {
-  return request<BotPage>(`/bots?page=${page}`, { signal });
+export function listBots(page: number, allBots: boolean, signal: AbortSignal) {
+  const query = new URLSearchParams({ page: String(page) });
+  if (!allBots) query.set("scope", "mine");
+  return request<BotPage>(`/bots?${query}`, { signal });
 }
 
 export function getBot(id: string, signal: AbortSignal) {

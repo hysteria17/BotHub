@@ -55,3 +55,18 @@ it.each([
   const markup = renderToStaticMarkup(<App pathname={pathname} />);
   expect(markup).toContain('href="/" aria-label="BotHub home"');
 });
+
+it.each([
+  ["/", "app"],
+  ["/catalog/bots/1", "app"],
+  ["/catalog/bots/1/chat", "app"],
+  ["/account", "app"],
+  ["/bots", "app"],
+  ["/admin", "app"],
+  ["/sign-in", "app app-narrow"],
+  ["/register", "app app-narrow"],
+])("uses the shared layout for %s", (pathname, layout) => {
+  expect(renderToStaticMarkup(<App pathname={pathname} />)).toContain(
+    `<main class="${layout}">`,
+  );
+});

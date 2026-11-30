@@ -28,6 +28,7 @@ import dev.bothub.bot.domain.BotSummary;
 import dev.bothub.bot.domain.CatalogBot;
 import dev.bothub.bot.persistence.Bot;
 import dev.bothub.bot.persistence.BotRepository;
+import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
 import java.util.LinkedHashMap;
@@ -87,6 +88,7 @@ class BotHttpTest {
     @MockitoBean private UserRepository users;
     @MockitoBean private BotRepository bots;
     @MockitoBean private ModelRepository models;
+    @MockitoBean private ChatTransactions chats;
     @MockitoBean private CacheManager cacheManager;
     private final ConcurrentMapCache cache = spy(new ConcurrentMapCache("catalog"));
     private final Map<Long, Bot> stored = new LinkedHashMap<>();
@@ -389,6 +391,11 @@ class BotHttpTest {
         assertThat(firstPage.get("items").get(0).propertyNames())
                 .containsExactlyInAnyOrder("id", "ownerId", "name", "type", "published");
         assertThat(json(perform(admin, get(BOTS))).get("items").size()).isEqualTo(4);
+        var adminOwned = json(perform(admin, get(BOTS + "?scope=mine&pageSize=1")));
+        assertThat(adminOwned.get("items").get(0).get("id")).isEqualTo(createdByAdmin.get("id"));
+        assertThat(adminOwned.get("hasNext").asBoolean()).isFalse();
+        assertThat(json(perform(owner, get(BOTS + "?scope=mine&page=1&pageSize=1"))))
+                .isEqualTo(secondPage);
 
         var hidden = perform(other, get(DETAIL));
         var missing = perform(other, get(BOTS + "/999"));
@@ -457,6 +464,9 @@ class BotHttpTest {
         for (String query :
                 List.of(
                         "unknown=x",
+                        "scope=all",
+                        "scope=",
+                        "scope=mine&scope=mine",
                         "page=-1",
                         "page=2147483648",
                         "pageSize=0",

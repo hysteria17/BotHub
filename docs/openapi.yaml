@@ -1,9 +1,10 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.3.0'
+  version: '1.4.0'
   description: |
-    Release 1, slices 1–5. The browser uses the same origin as the API and sends
+    Release 1, slices 1–5 and the draft API for slice 6.
+    The browser uses the same origin as the API and sends
     the session cookie when available. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
 servers:
@@ -830,16 +831,24 @@ paths:
       operationId: listManagedBots
       summary: List bots the signed-in account can manage
       description: |
-        Require an active signed-in account. Return only bots owned by the
-        account for regular users and every bot for administrators, regardless
-        of publication status. Apply ownership scope before sorting and
-        pagination. Reject unknown query parameters and invalid values. An
-        empty result or a page beyond the end returns `200` with empty `items`,
-        the effective page and page size, and `hasNext: false`. List items omit
+        Require an active signed-in account. With scope omitted, return bots
+        owned by the account for regular users and every bot for administrators.
+        With scope=mine, return bots owned by the account for either role.
+        Include published and unpublished bots. Apply ownership scope before
+        sorting and pagination. Reject unknown query parameters, invalid values,
+        and repeated scope parameters. An empty result or a page beyond the end
+        returns `200` with empty `items`, the effective page and page size, and
+        `hasNext: false`. List items omit
         the description, meta-prompt, and greeting.
       security:
         - browserSession: []
       parameters:
+        - name: scope
+          in: query
+          description: Use mine to list bots owned by the session account.
+          schema:
+            type: string
+            const: mine
         - name: page
           in: query
           description: Zero-based page number.
@@ -1079,7 +1088,265 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /chat-models:
+    get:
+      operationId: listChatModels
+      summary: List selectable models for chat
+      description: |
+        Any active signed-in account may use this selector. Every saved model
+        is selectable. Listing models does not contact providers. The response
+        exposes only the model ID and identifier. Sort by numeric ID ascending
+        before pagination. An empty or out-of-range page returns empty items
+        and `hasNext: false`. Reject unknown or repeated query parameters and
+        invalid values.
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/ChatPage'
+        - $ref: '#/components/parameters/ChatPageSize'
+      responses:
+        '200':
+          description: A page of selectable models.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatModelPage'
+              example:
+                items:
+                  - id: '7'
+                    name: gemma3:1b
+                page: 0
+                pageSize: 25
+                hasNext: false
+        '400':
+          $ref: '#/components/responses/InvalidChatQuery'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /bots/{botId}/conversations/current:
+    parameters:
+      - $ref: '#/components/parameters/ChatBotId'
+    get:
+      operationId: getCurrentConversation
+      summary: Get the caller's chat and an ordered page of messages
+      description: |
+        Resolve the conversation using the authenticated account and the
+        published bot ID. Administrators use their own conversation too.
+        A missing or unpublished bot returns `404 bot_not_found`.
+
+        Read the conversation and requested page from a consistent PostgreSQL
+        snapshot. Before the first accepted send, return `conversation: null`
+        and an empty history without creating a conversation. An empty or
+        out-of-range page echoes the requested pagination with empty items
+        and `hasNext: false`. Sort messages by numeric ID ascending. Reject
+        unknown or repeated query parameters and invalid values. Read further
+        pages while `hasNext` is true to restore the complete history. A
+        `null` model ID on an existing conversation prompts a model selection.
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/ChatPage'
+        - $ref: '#/components/parameters/ChatPageSize'
+      responses:
+        '200':
+          description: A snapshot of the caller's conversation and one page of its history.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentConversation'
+              examples:
+                beforeFirstSend:
+                  value:
+                    conversation: null
+                    messages:
+                      items: []
+                      page: 0
+                      pageSize: 25
+                      hasNext: false
+                modelDeleted:
+                  value:
+                    conversation:
+                      id: '21'
+                      botId: '42'
+                      modelId: null
+                    messages:
+                      items:
+                        - id: '101'
+                          role: user
+                          content: Help me plan a study session.
+                          modelId: null
+                          modelName: null
+                          createdAt: '2026-01-01T12:00:00Z'
+                        - id: '102'
+                          role: assistant
+                          content: Start by choosing one topic.
+                          modelId: null
+                          modelName: gemma3:1b
+                          createdAt: '2026-01-01T12:00:02Z'
+                      page: 0
+                      pageSize: 25
+                      hasNext: false
+        '400':
+          description: An invalid bot ID produces `invalid_bot_id`. An unknown or repeated query parameter or invalid value produces `invalid_query_parameter`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '404':
+          $ref: '#/components/responses/CatalogBotNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /bots/{botId}/conversations/current/messages:
+    parameters:
+      - $ref: '#/components/parameters/ChatBotId'
+    post:
+      operationId: sendChatMessage
+      summary: Submit a user message and receive the complete model reply
+      description: |
+        Check the active session before CSRF. Resolve the chat by the caller's
+        account and the published bot ID. Administrators use their own chat.
+        Unknown query parameters are invalid. The body may explicitly select a
+        saved model by ID on any send, including when switching models in an
+        existing chat. Omit `modelId` to use the existing selection. A valid
+        model ID is required on the first send and after the selected model is
+        deleted. A new model with the same name has a new ID.
+
+        Accept at most one send at a time for a given account and bot, including
+        the first send. While a send is in progress, another valid send for the
+        same pair returns `409 chat_send_in_progress` without changing the
+        conversation or invoking the provider. Reads and sends for other pairs
+        may proceed. PostgreSQL enforces uniqueness of the account and bot pair.
+
+        Commit the conversation, effective model selection, and submitted user
+        message before calling the provider. Send one non-streaming
+        OpenAI-compatible completion request using the saved model configuration.
+        Send the current bot meta-prompt as the system message, followed by the
+        previously persisted messages in numeric ID order, including user
+        messages from failed sends, and then the new user message once.
+        Take the bot prompt and provider configuration at send acceptance.
+        The provider deadline is 60 seconds from before opening the connection
+        through reading and validating the complete reply. A complete non-blank
+        assistant reply is saved before returning `200`.
+
+        A provider failure or timeout leaves the accepted user message and
+        selection committed. It adds no assistant message or error entry.
+        A subsequent GET reveals the saved history, including a user message
+        already committed by a send still awaiting the provider. If the model
+        is deleted during the send, persist a successful reply with the captured
+        model name and a null model ID. Model deletion clears the current
+        selection and preserves history. Bot deletion cascades to the
+        conversation and messages. If the bot is deleted before a reply can
+        be saved, return `404 bot_not_found` and do not recreate the chat.
+        Unpublishing prevents subsequent chat requests while the bot is
+        unpublished. A send accepted before unpublishing may finish.
+
+        Each accepted POST is a separate send. Automatic retries and
+        `Idempotency-Key` are unsupported. After an error or a lost response,
+        read the current conversation before the user submits another message.
+        A `409 chat_send_in_progress` means an earlier send may still finish.
+        Sending messages in slice 6 leaves Bottie balances unchanged.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatSendRequest'
+            example:
+              content: Help me plan a study session.
+              modelId: '7'
+      responses:
+        '200':
+          description: The result of the completed send, with the current conversation and the two committed messages.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSendResult'
+              example:
+                conversation:
+                  id: '21'
+                  botId: '42'
+                  modelId: '7'
+                userMessage:
+                  id: '101'
+                  role: user
+                  content: Help me plan a study session.
+                  modelId: null
+                  modelName: null
+                  createdAt: '2026-01-01T12:00:00Z'
+                assistantMessage:
+                  id: '102'
+                  role: assistant
+                  content: Start by choosing one topic.
+                  modelId: '7'
+                  modelName: gemma3:1b
+                  createdAt: '2026-01-01T12:00:02Z'
+        '400':
+          description: An invalid bot ID produces `invalid_bot_id`, a query parameter produces `invalid_query_parameter`, and a missing body or malformed JSON produces `invalid_request_body`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '404':
+          $ref: '#/components/responses/CatalogBotNotFound'
+        '409':
+          $ref: '#/components/responses/ChatSendConflict'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          $ref: '#/components/responses/InvalidChatSend'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ChatProviderError'
+        '504':
+          $ref: '#/components/responses/ChatProviderTimeout'
 components:
+  parameters:
+    ChatBotId:
+      name: botId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/BotId'
+    ChatPage:
+      name: page
+      in: query
+      schema:
+        $ref: '#/components/schemas/ChatPageNumber'
+    ChatPageSize:
+      name: pageSize
+      in: query
+      schema:
+        $ref: '#/components/schemas/ChatPageSize'
   securitySchemes:
     browserSession:
       type: apiKey
@@ -1111,6 +1378,65 @@ components:
         type: string
         const: 'Session realm="BotHub"'
   responses:
+    InvalidChatQuery:
+      description: An unknown or repeated query parameter or invalid value produces `invalid_query_parameter`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ChatSendConflict:
+      description: |
+        `chat_send_in_progress` means an earlier send holds the slot for this
+        account and bot. `model_selection_required` means the request omitted
+        `modelId` and the conversation has no selected model or does not exist.
+        `model_unavailable` means the explicitly supplied model ID has no
+        matching saved model at acceptance. Refresh the selector and choose
+        an available model. These responses commit no changes and make no
+        provider call for the rejected request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidChatSend:
+      description: |
+        Valid JSON with invalid input produces `validation_failed`. Identify
+        issues by JSON Pointer. Use `required` for missing content or explicit
+        null for either field, `blank` for empty or whitespace-only content,
+        `invalid_type` for a non-object body or a field of the wrong type,
+        `invalid_value` for malformed model IDs or invalid text, and
+        `unknown_field` for extra properties. Issue messages omit submitted
+        values. Validation failures commit no changes and make no provider call.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+    ChatProviderError:
+      description: |
+        Connection failures, provider non-2xx statuses, and invalid provider
+        replies produce `model_provider_error`. The response omits connection
+        settings, credentials, provider error bodies, and raw exceptions.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/model-provider-error
+            title: Model provider error
+            status: 502
+            code: model_provider_error
+            detail: The selected model did not return a valid reply.
+    ChatProviderTimeout:
+      description: Exceeding the 60-second provider deadline produces `model_provider_timeout`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/model-provider-timeout
+            title: Model provider timeout
+            status: 504
+            code: model_provider_timeout
+            detail: The selected model did not reply within 60 seconds.
     InvalidRequestBody:
       description: A missing request body or malformed JSON produces `invalid_request_body`.
       content:
@@ -1304,6 +1630,149 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    ChatPageNumber:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 2147483647
+      default: 0
+    ChatPageSize:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 25
+    ChatPageMetadata:
+      type: object
+      required: [page, pageSize, hasNext]
+      properties:
+        page:
+          $ref: '#/components/schemas/ChatPageNumber'
+        pageSize:
+          $ref: '#/components/schemas/ChatPageSize'
+        hasNext:
+          type: boolean
+    ChatModelPage:
+      allOf:
+        - $ref: '#/components/schemas/ChatPageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/ModelId'
+                  name:
+                    $ref: '#/components/schemas/ModelName'
+    ChatResourceId:
+      type: string
+      pattern: '^[1-9][0-9]*$'
+      maxLength: 19
+      description: Positive decimal string with a numeric value at most 9223372036854775807. Clients treat it as opaque.
+    ChatConversation:
+      type: object
+      required: [id, botId, modelId]
+      properties:
+        id:
+          $ref: '#/components/schemas/ChatResourceId'
+        botId:
+          $ref: '#/components/schemas/BotId'
+        modelId:
+          description: The current selection, or null after the selected model was deleted.
+          anyOf:
+            - $ref: '#/components/schemas/ModelId'
+            - type: 'null'
+    ChatMessage:
+      type: object
+      required: [id, role, content, modelId, modelName, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ChatResourceId'
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+        modelId:
+          description: Model used for the reply. Null for a user message or after model deletion.
+          anyOf:
+            - $ref: '#/components/schemas/ModelId'
+            - type: 'null'
+        modelName:
+          description: Model identifier captured when the send was accepted. Retained after model deletion. Null for a user message.
+          anyOf:
+            - $ref: '#/components/schemas/ModelName'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+          description: Message event time in UTC, with the Z suffix.
+    ChatUserMessage:
+      allOf:
+        - $ref: '#/components/schemas/ChatMessage'
+        - properties:
+            role:
+              const: user
+            modelId:
+              type: 'null'
+            modelName:
+              type: 'null'
+    ChatAssistantMessage:
+      allOf:
+        - $ref: '#/components/schemas/ChatMessage'
+        - properties:
+            role:
+              const: assistant
+            modelName:
+              $ref: '#/components/schemas/ModelName'
+    ChatMessagePage:
+      allOf:
+        - $ref: '#/components/schemas/ChatPageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                oneOf:
+                  - $ref: '#/components/schemas/ChatUserMessage'
+                  - $ref: '#/components/schemas/ChatAssistantMessage'
+    CurrentConversation:
+      type: object
+      required: [conversation, messages]
+      properties:
+        conversation:
+          anyOf:
+            - $ref: '#/components/schemas/ChatConversation'
+            - type: 'null'
+        messages:
+          $ref: '#/components/schemas/ChatMessagePage'
+    ChatSendRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          pattern: '^(?=[\s\S]*\S)[^\u0000]*$'
+          description: Non-blank user text. Preserve whitespace in accepted text. Reject null characters and unpaired Unicode surrogates.
+        modelId:
+          $ref: '#/components/schemas/ModelId'
+          description: Supply a selectable model ID to set or change the selection. Omit to keep the saved selection.
+    ChatSendResult:
+      type: object
+      required: [conversation, userMessage, assistantMessage]
+      properties:
+        conversation:
+          $ref: '#/components/schemas/ChatConversation'
+        userMessage:
+          $ref: '#/components/schemas/ChatUserMessage'
+        assistantMessage:
+          $ref: '#/components/schemas/ChatAssistantMessage'
     SessionCookie:
       type: string
       description: |

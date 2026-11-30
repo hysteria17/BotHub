@@ -17,6 +17,7 @@ import ch.qos.logback.core.read.ListAppender;
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
 import dev.bothub.bot.persistence.BotRepository;
+import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.model.application.ModelEvents;
 import dev.bothub.model.application.ModelOperationException;
 import dev.bothub.model.application.ModelOperationException.Failure;
@@ -91,6 +92,7 @@ class ModelHttpTest {
     @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository repository;
+    @MockitoBean private ChatTransactions chats;
     @MockitoBean private ModelProvider provider;
     private final Map<Long, Model> stored = new LinkedHashMap<>();
     private final MockHttpSession session = new MockHttpSession();

@@ -121,9 +121,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([false, true])(
-  "restores a direct bot management visit for isAdmin=%s",
-  async (isAdmin) => {
+it.each([
+  {
+    isAdmin: false,
+    search: "",
+    title: "My Bots",
+    link: "",
+    listQuery: "page=0&scope=mine",
+  },
+  {
+    isAdmin: false,
+    search: "?view=all",
+    title: "My Bots",
+    link: "",
+    listQuery: "page=0&scope=mine",
+  },
+  {
+    isAdmin: true,
+    search: "",
+    title: "My Bots",
+    link: 'href="/bots?view=all">All bots',
+    listQuery: "page=0&scope=mine",
+  },
+  {
+    isAdmin: true,
+    search: "?view=all",
+    title: "All bots",
+    link: 'href="/bots">My Bots',
+    listQuery: "page=0",
+  },
+])(
+  "opens $title for isAdmin=$isAdmin and search=$search",
+  async ({ isAdmin, search, title, link, listQuery }) => {
     const fetchMock = installFetch(
       Response.json({
         id: "1",
@@ -131,9 +160,10 @@ it.each([false, true])(
         isAdmin,
         bottiesBalance: 150,
       }),
+      page([bot]),
     );
-    const app = new HookRender(() => App({ pathname: "/bots" }));
-    const view = new HookRender(() => {
+    const app = new HookRender(() => App({ pathname: "/bots", search }));
+    const pageView = new HookRender(() => {
       const route = elements(app.render()).find(
         ({ type }) => type === ProtectedPage,
       )!;
@@ -142,27 +172,41 @@ it.each([false, true])(
       );
     });
     function content() {
-      const protectedContent = elements(view.render()).find(
+      const element = elements(pageView.render()).find(
         ({ type }) => type === ProtectedContent,
       )!;
       return ProtectedContent(
-        protectedContent.props as unknown as Parameters<
-          typeof ProtectedContent
-        >[0],
+        element.props as unknown as Parameters<typeof ProtectedContent>[0],
       );
     }
     expect(text(content())).toContain("Checking sign-in status…");
     await settle();
+    expect(text(pageView.render())).toContain(title);
     const signedIn = content() as ReactElement;
     const rendered = new HookRender(() => {
       const component = signedIn.type as (props: unknown) => ReactNode;
       return component(signedIn.props);
     }).render();
-    expect(elements(rendered).some(({ type }) => type === BotManagement)).toBe(
-      true,
+    const switchLink = elements(rendered).find(({ type }) => type === "a");
+    if (link) {
+      expect(renderToStaticMarkup(switchLink)).toContain(link);
+    } else {
+      expect(switchLink).toBeUndefined();
+    }
+    const management = elements(rendered).find(
+      ({ type }) => type === BotManagement,
+    )!;
+    const view = new HookRender(() =>
+      BotManagement(
+        management.props as unknown as Parameters<typeof BotManagement>[0],
+      ),
     );
+    view.render();
+    await settle();
+    expect(text(view.render())).toContain(bot.name);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       `${api}/users/me`,
+      `${bots}?${listQuery}`,
     ]);
   },
 );
@@ -247,13 +291,13 @@ it("paginates, shows text details and confirms a single deletion before refreshi
   expect(button(view.render(), bot.name)).toBeDefined();
   expect(button(view.render(), "Previous").disabled).toBe(true);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    `${bots}?page=0`,
-    `${bots}?page=1`,
+    `${bots}?page=0&scope=mine`,
+    `${bots}?page=1&scope=mine`,
     `${bots}/2`,
     csrf,
     `${bots}/2`,
-    `${bots}?page=1`,
-    `${bots}?page=0`,
+    `${bots}?page=1&scope=mine`,
+    `${bots}?page=0&scope=mine`,
   ]);
   expect(fetchMock.mock.calls[4][1]).toMatchObject({
     method: "DELETE",
@@ -314,7 +358,7 @@ it.each(["", "Welcome!"])(
     expect(text(view.render())).toContain("Bot saved.");
     expect(text(view.render())).toContain(greeting || "None");
     await settle();
-    expect(fetchMock.mock.calls[3][0]).toBe(`${bots}?page=0`);
+    expect(fetchMock.mock.calls[3][0]).toBe(`${bots}?page=0&scope=mine`);
   },
 );
 

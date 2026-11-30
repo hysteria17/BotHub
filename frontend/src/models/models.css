@@ -1,9 +1,9 @@
-.models-tab {
+.model-management {
   margin-top: 1rem;
   overflow-wrap: anywhere;
 }
 
-.models-tab h3 {
+.model-management h3 {
   font-size: 1.125rem;
   margin: 1rem 0 0;
 }
@@ -26,8 +26,7 @@
   font: inherit;
 }
 
-.model-actions,
-.models-list li {
+.model-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -41,6 +40,38 @@
   list-style: none;
 }
 
+.models-list li {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 3fr) auto;
+  align-items: start;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem;
+  border: 1px solid #dce1e8;
+  border-radius: 0.5rem;
+}
+
+.auth-panel button.model-name {
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  color: #244d87;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.model-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.model-summary dd {
+  margin: 0;
+}
+
+.model-summary dt,
 .model-details dt {
   font-weight: 600;
 }
@@ -48,4 +79,14 @@
 .model-details dd {
   margin: 0 0 0.75rem;
   white-space: pre-wrap;
+}
+
+@media (max-width: 42rem) {
+  .models-list li {
+    grid-template-columns: 1fr;
+  }
+
+  .model-summary {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
 }

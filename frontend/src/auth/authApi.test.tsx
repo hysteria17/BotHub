@@ -140,8 +140,10 @@ describe("protected account restoration", () => {
     );
     const markup = protectedMarkup(access, true);
     expect(markup).toContain("Signed in as sample-admin.");
-    expect(markup).toContain('role="tab"');
-    expect(markup).toContain("Models");
+    expect(markup).toContain("Add model");
+    expect(markup).toContain("Loading models…");
+    expect(markup).not.toContain('role="tab"');
+    expect(markup).not.toContain('href="/bots"');
   });
 
   it("requires sign-in for an unauthenticated visitor", async () => {

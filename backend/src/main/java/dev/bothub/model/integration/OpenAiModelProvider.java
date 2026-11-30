@@ -4,6 +4,7 @@ import dev.bothub.model.application.ModelOperationException;
 import dev.bothub.model.application.ModelOperationException.Failure;
 import dev.bothub.model.application.ModelProvider;
 import dev.bothub.model.domain.ModelSettings.Connection;
+import dev.bothub.text.MessageText;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -24,6 +26,7 @@ class OpenAiModelProvider implements ModelProvider {
     private final ObjectMapper mapper;
     private final HttpClient client;
     private final Duration deadline;
+    private final LongSupplier nanoTime;
 
     @Autowired
     OpenAiModelProvider(ObjectMapper mapper) {
@@ -31,9 +34,15 @@ class OpenAiModelProvider implements ModelProvider {
     }
 
     OpenAiModelProvider(ObjectMapper mapper, HttpClient client, Duration deadline) {
+        this(mapper, client, deadline, System::nanoTime);
+    }
+
+    OpenAiModelProvider(
+            ObjectMapper mapper, HttpClient client, Duration deadline, LongSupplier nanoTime) {
         this.mapper = mapper;
         this.client = client;
         this.deadline = deadline;
+        this.nanoTime = nanoTime;
     }
 
     private static HttpClient createClient() {
@@ -62,15 +71,15 @@ class OpenAiModelProvider implements ModelProvider {
             request.header("Authorization", "Bearer " + connection.apiToken());
         }
         var outgoing = request.build();
-        long started = System.nanoTime();
+        long started = nanoTime.getAsLong();
         var exchange = client.sendAsync(outgoing, HttpResponse.BodyHandlers.ofByteArray());
         HttpResponse<byte[]> response;
         try {
             response =
                     exchange.get(
-                            deadline.toNanos() - (System.nanoTime() - started),
+                            deadline.toNanos() - (nanoTime.getAsLong() - started),
                             TimeUnit.NANOSECONDS);
-            if (System.nanoTime() - started > deadline.toNanos()) {
+            if (nanoTime.getAsLong() - started >= deadline.toNanos()) {
                 throw new TimeoutException();
             }
         } catch (TimeoutException error) {
@@ -87,8 +96,19 @@ class OpenAiModelProvider implements ModelProvider {
                             : Failure.PROVIDER_ERROR);
         }
 
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        String reply = validatedReply(response);
+        if (nanoTime.getAsLong() - started >= deadline.toNanos()) {
+            throw new ModelOperationException(Failure.PROVIDER_TIMEOUT);
+        }
+        if (reply == null) {
             throw new ModelOperationException(Failure.PROVIDER_ERROR);
+        }
+        return reply;
+    }
+
+    private String validatedReply(HttpResponse<byte[]> response) {
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            return null;
         }
         try {
             var choices = mapper.readTree(response.body()).path("choices");
@@ -96,14 +116,16 @@ class OpenAiModelProvider implements ModelProvider {
             var content = message.path("content");
             if (choices.isArray()
                     && "assistant".equals(message.path("role").asString(null))
-                    && content.isString()
-                    && !content.asString().isBlank()) {
-                return content.asString();
+                    && content.isString()) {
+                String reply = content.asString();
+                if (MessageText.isValidUnicode(reply) && !MessageText.isBlank(reply)) {
+                    return reply;
+                }
             }
         } catch (JacksonException error) {
-            throw new ModelOperationException(Failure.PROVIDER_ERROR);
+            // The provider response cannot be used as a reply.
         }
-        throw new ModelOperationException(Failure.PROVIDER_ERROR);
+        return null;
     }
 
     private record CompletionRequest(String model, List<Message> messages, boolean stream) {}

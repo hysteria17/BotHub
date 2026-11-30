@@ -10,6 +10,10 @@ import java.util.function.Supplier;
 public record CollectionQuery<F>(int page, int pageSize, List<Order<F>> order) {
     private static final Set<String> PARAMETERS = Set.of("page", "pageSize", "sort");
 
+    public long offset() {
+        return (long) page * pageSize;
+    }
+
     public record Order<F>(F field, boolean descending) {}
 
     public static <F> CollectionQuery<F> parse(

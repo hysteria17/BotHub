@@ -5,7 +5,13 @@ export function signedInPath(account: Account) {
   return account.isAdmin ? "/admin" : "/account";
 }
 
-export function SignInForm({ registered = false }: { registered?: boolean }) {
+export function SignInForm({
+  registered = false,
+  returnPath,
+}: {
+  registered?: boolean;
+  returnPath?: string;
+}) {
   const inFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -25,7 +31,7 @@ export function SignInForm({ registered = false }: { registered?: boolean }) {
       String(form.get("password")),
     );
     if (result.kind === "signed-in") {
-      window.location.assign(signedInPath(result.account));
+      window.location.assign(returnPath ?? signedInPath(result.account));
       return;
     }
 
@@ -61,7 +67,15 @@ export function SignInForm({ registered = false }: { registered?: boolean }) {
         </button>
       </form>
       <p>
-        <a href="/register">Create an account</a>
+        <a
+          href={
+            returnPath
+              ? `/register?${new URLSearchParams({ next: returnPath })}`
+              : "/register"
+          }
+        >
+          Create an account
+        </a>
       </p>
     </section>
   );

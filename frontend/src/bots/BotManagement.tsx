@@ -24,9 +24,11 @@ function notFound(error: unknown) {
 }
 
 export function BotManagement({
+  allBots = false,
   onDenied,
   onSessionEnded,
 }: {
+  allBots?: boolean;
   onDenied: () => void;
   onSessionEnded: () => void;
 }) {
@@ -62,14 +64,14 @@ export function BotManagement({
     const controller = new AbortController();
     async function load() {
       try {
-        let page = await listBots(query.page, controller.signal);
+        let page = await listBots(query.page, allBots, controller.signal);
         if (
           !controller.signal.aborted &&
           query.previousIfEmpty &&
           page.page > 0 &&
           !page.items.length
         ) {
-          page = await listBots(page.page - 1, controller.signal);
+          page = await listBots(page.page - 1, allBots, controller.signal);
         }
         if (!controller.signal.aborted) {
           setList(page);
@@ -82,7 +84,7 @@ export function BotManagement({
     }
     void load();
     return () => controller.abort();
-  }, [query, handleAccess]);
+  }, [query, allBots, handleAccess]);
 
   const page = typeof list === "object" ? list.page : query.page;
   const unavailable = useCallback(() => {
@@ -159,7 +161,7 @@ export function BotManagement({
   }
 
   return (
-    <section className="bot-management" aria-label="Manage bots">
+    <section className="bot-management" aria-label="Bot management">
       {notice && <p role="status">{notice}</p>}
       {selection.kind === "list" && (
         <>
