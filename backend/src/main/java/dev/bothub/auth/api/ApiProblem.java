@@ -49,7 +49,7 @@ public record ApiProblem(
                 "/problems/" + code.replace('_', '-'), title, status, code, detail, null);
     }
 
-    static ApiProblem validation(List<FieldError> errors) {
+    public static ApiProblem validation(List<FieldError> errors) {
         return new ApiProblem(
                 "/problems/validation-failed",
                 "Validation failed",
@@ -59,7 +59,7 @@ public record ApiProblem(
                 List.copyOf(errors));
     }
 
-    ResponseEntity<ApiProblem> toResponse() {
+    public ResponseEntity<ApiProblem> toResponse() {
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .headers(
@@ -80,8 +80,8 @@ public record ApiProblem(
         mapper.writeValue(response.getOutputStream(), this);
     }
 
-    record FieldError(String location, String pointer, String code, String message) {
-        FieldError(String pointer, String code, String message) {
+    public record FieldError(String location, String pointer, String code, String message) {
+        public FieldError(String pointer, String code, String message) {
             this("body", pointer, code, message);
         }
     }

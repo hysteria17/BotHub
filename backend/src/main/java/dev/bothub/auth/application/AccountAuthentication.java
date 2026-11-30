@@ -73,6 +73,12 @@ public class AccountAuthentication {
         return toAccount(requireActive(users.findById(userId)));
     }
 
+    public void requireAdministrator(long userId) {
+        if (!currentAccount(userId).admin()) {
+            throw new AccessDeniedException("Access is denied.");
+        }
+    }
+
     @Transactional
     public Account updateUsername(long userId, Optional<String> username) {
         User user = requireActive(users.lockById(userId));

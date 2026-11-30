@@ -3,6 +3,7 @@ package dev.bothub;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import dev.bothub.auth.persistence.UserRepository;
+import dev.bothub.model.persistence.ModelRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +19,7 @@ import org.springframework.web.servlet.DispatcherServlet;
         })
 class BotHubApplicationTest {
     @MockitoBean private UserRepository users;
+    @MockitoBean private ModelRepository models;
 
     @Test
     void configuresWebApplication(@Autowired WebApplicationContext context) {

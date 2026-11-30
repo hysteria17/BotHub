@@ -1,0 +1,51 @@
+.models-tab {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.models-tab h3 {
+  font-size: 1.125rem;
+  margin: 1rem 0 0;
+}
+
+.model-fields {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.625rem;
+  padding: 0;
+  margin: 1rem 0 0;
+  border: 0;
+}
+
+.model-fields textarea,
+.model-fields select {
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #8592a3;
+  border-radius: 0.375rem;
+  font: inherit;
+}
+
+.model-actions,
+.models-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.models-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.model-details dt {
+  font-weight: 600;
+}
+
+.model-details dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+}

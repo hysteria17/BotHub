@@ -1,9 +1,9 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.0.0'
+  version: '1.1.0'
   description: |
-    Release 1, slices 1–2. The browser uses the same origin as the API and sends
+    Release 1, slices 1–3. The browser uses the same origin as the API and sends
     the session cookie with API requests. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
 servers:
@@ -340,6 +340,361 @@ paths:
                 $ref: '#/components/schemas/ValidationProblem'
         '500':
           $ref: '#/components/responses/InternalError'
+  /models/test-connection:
+    post:
+      operationId: testModelConnection
+      summary: Test a model connection with the current form settings
+      description: |
+        Require an authenticated, active administrator and a valid CSRF token.
+        Check the session and account before CSRF. Validate the body before
+        making the provider request.
+
+        Send one non-streaming OpenAI-compatible chat completion request to
+        `{apiBaseUrl}/chat/completions`. Preserve the base path, including any
+        API version segment, and use one slash at the join. For local Ollama,
+        the base URL is `http://127.0.0.1:11434/v1`.
+        Pass `name` as `model` and send a single `user` message with the fixed
+        text `Reply with a short greeting.` Set `stream` to `false`. Send a
+        non-empty `apiToken` as an `Authorization: Bearer` credential. Omit the
+        header for an empty token. Do not follow provider redirects.
+
+        Start the 60-second deadline before opening the provider connection. A
+        successful test requires a complete provider 2xx response within that
+        deadline, with a first choice whose assistant message has non-blank
+        string content. The API returns only the result of the check. Exclude
+        credentials, provider bodies, and raw exception details from errors.
+
+        The test leaves model records and Bottie balances unchanged. It checks
+        the supplied connection settings independently of model name uniqueness
+        and request cost. The caller supplies the token value for this test,
+        including an empty string for unauthenticated endpoints. The test uses
+        only the supplied settings. The administrator may submit another test
+        after reviewing the outcome. Clients do not automatically retry this POST.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelConnectionRequest'
+            example:
+              apiBaseUrl: http://127.0.0.1:11434/v1
+              apiToken: ''
+              name: gemma3:1b
+      responses:
+        '200':
+          description: The model returned a valid generated reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connected]
+                properties:
+                  connected:
+                    type: boolean
+                    const: true
+              example:
+                connected: true
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          $ref: '#/components/responses/InvalidModelSettings'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          description: A connection failure, provider non-2xx status, or invalid provider reply produces `model_provider_error`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /problems/model-provider-error
+                title: Model provider error
+                status: 502
+                code: model_provider_error
+                detail: The model provider did not return a valid reply. Check the connection settings and try again.
+        '504':
+          description: Exceeding the 60-second provider deadline produces `model_provider_timeout`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /problems/model-provider-timeout
+                title: Model provider timeout
+                status: 504
+                code: model_provider_timeout
+                detail: The model provider did not reply within 60 seconds.
+  /models:
+    get:
+      operationId: listModels
+      summary: List saved models
+      description: |
+        Require an authenticated, active administrator. Apply sorting before
+        paginating the saved models.
+        An empty collection or a page beyond the end returns `200` with empty
+        `items`, the requested page and page size, and `hasNext: false`.
+        Reject unknown query parameters and invalid parameter values.
+      security:
+        - browserSession: []
+      parameters:
+        - name: page
+          in: query
+          description: Zero-based page number.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: sort
+          in: query
+          description: |
+            Comma-separated fields in priority order. Use `id`, `name`, or
+            `requestCostBotties`, with an optional `-` prefix for descending
+            order. Sort names case-insensitively and IDs numerically. Default
+            to `id` ascending and append `id` ascending if omitted. Reject
+            repeated fields, even when their direction differs.
+          schema:
+            type: string
+            pattern: '^-?(id|name|requestCostBotties)(,-?(id|name|requestCostBotties))*$'
+            default: id
+          example: '-requestCostBotties,name'
+      responses:
+        '200':
+          description: A page of models with token-free settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelPage'
+              example:
+                items: []
+                page: 0
+                pageSize: 25
+                hasNext: false
+        '400':
+          description: An unknown query parameter or invalid parameter value produces `invalid_query_parameter`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AdminReadForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createModel
+      summary: Save a model for future chats
+      description: |
+        Require an authenticated, active administrator and a valid CSRF token.
+        Check the session and account before CSRF. Validate the submitted
+        settings and create a model in PostgreSQL. Save is an independent
+        operation with no provider call or requirement for proof of a test.
+
+        Preserve the model identifier's spelling for provider requests. Enforce
+        case-insensitive uniqueness in PostgreSQL among saved models, including
+        for concurrent requests. A name from a deleted model can be used to
+        create a model with a new ID. Multiple model records may share an API
+        base URL. Store omitted optional metadata as null. The request leaves
+        Bottie balances unchanged. Clients do not automatically retry this POST.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelCreateRequest'
+            example:
+              apiBaseUrl: http://127.0.0.1:11434/v1
+              apiToken: ''
+              name: gemma3:1b
+              requestCostBotties: 5
+      responses:
+        '201':
+          description: The model was saved.
+          headers:
+            Location:
+              required: true
+              description: Stable URI for reading the saved model.
+              schema:
+                type: string
+                format: uri-reference
+                pattern: '^/api/v1/models/[1-9][0-9]*$'
+                examples: ['/api/v1/models/1']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+              example:
+                id: '1'
+                apiBaseUrl: http://127.0.0.1:11434/v1
+                name: gemma3:1b
+                requestCostBotties: 5
+                providerName: null
+                description: null
+                hasApiToken: false
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '409':
+          $ref: '#/components/responses/ModelNameConflict'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          $ref: '#/components/responses/InvalidModelSettings'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /models/{modelId}:
+    parameters:
+      - name: modelId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ModelId'
+    get:
+      operationId: getModel
+      summary: Get a saved model
+      description: |
+        Require an authenticated, active administrator. Return the current
+        model settings and whether a non-empty API token is stored. The token
+        value is write-only.
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Current model settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '400':
+          $ref: '#/components/responses/InvalidModelId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AdminReadForbidden'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateModel
+      summary: Update a saved model
+      description: |
+        Require an authenticated, active administrator and a valid CSRF token.
+        Check the session and account before CSRF. Apply the merge patch to the
+        current model atomically. Omitted fields preserve stored values.
+        An empty object returns the current settings. Explicit `null` clears
+        `providerName` or `description`. To clear the required stored token,
+        submit `apiToken: ""`. A non-empty token replaces the stored value.
+        Removing `apiBaseUrl`, `apiToken`, `name`, or `requestCostBotties` with
+        `null` fails validation.
+
+        A change only to the case of this model's name is allowed. A name
+        that matches another saved model case-insensitively conflicts. Concurrent
+        patches apply to the latest committed state. The last committed update
+        to a shared field takes effect. A patch applied after deletion returns
+        `404`.
+        Updating makes no provider call and leaves Bottie balances unchanged.
+        Clients do not automatically retry this PATCH.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/ModelPatch'
+            example:
+              requestCostBotties: 0
+              apiToken: ''
+              description: null
+      responses:
+        '200':
+          description: Model settings after the patch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '400':
+          description: An invalid model ID produces `invalid_model_id`. A missing request body or malformed JSON produces `invalid_request_body`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+        '409':
+          $ref: '#/components/responses/ModelNameConflict'
+        '415':
+          description: |
+            A request body without `Content-Type: application/merge-patch+json`
+            produces `unsupported_media_type`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/InvalidModelSettings'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteModel
+      summary: Permanently delete a model configuration
+      description: |
+        Require an authenticated, active administrator and a valid CSRF token.
+        Check the session and account before CSRF. Send this request without a
+        body. Permanently delete the PostgreSQL row, including its API token.
+        The model disappears from the list. Later detail, update, and delete
+        requests for its ID return `404`. Its name becomes available for reuse
+        after the deletion commits. A model created with that name gets a new ID.
+        Deleting makes no provider call and leaves Bottie balances unchanged.
+
+        When slice 6 introduces conversations and messages, deletion also clears
+        their model references. It preserves the rows and historical model names.
+      security:
+        - browserSession: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Model permanently deleted. The response has no body.
+        '400':
+          $ref: '#/components/responses/InvalidModelId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     browserSession:
@@ -392,6 +747,84 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    AdminWriteForbidden:
+      description: |
+        A blocked account or an authenticated account without administrator
+        privileges produces `access_denied`. An active administrator with a
+        missing or invalid CSRF token receives `csrf_failed`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    AdminReadForbidden:
+      description: A blocked account or an authenticated account without administrator privileges receives `access_denied`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidModelId:
+      description: A model ID outside the positive decimal BIGINT format produces `invalid_model_id`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ModelNotFound:
+      description: A model ID with no matching row produces `model_not_found`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/model-not-found
+            title: Model not found
+            status: 404
+            code: model_not_found
+            detail: The requested model is unavailable.
+    ModelNameConflict:
+      description: Another model record already uses this identifier, ignoring case.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/model-name-already-exists
+            title: Model identifier already exists
+            status: 409
+            code: model_name_already_exists
+            detail: A model with this identifier already exists.
+    JsonRequired:
+      description: An unsupported or missing Content-Type produces `unsupported_media_type`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidModelSettings:
+      description: |
+        Valid JSON with invalid input produces `validation_failed`. Report each
+        issue at its JSON Pointer. Use `required` for missing required fields
+        or explicit null for a required stored value,
+        `invalid_type` for a non-object body or a field of the wrong JSON type,
+        `unknown_field` for extra properties, `invalid_url` for an invalid base
+        URL, `invalid_token` for invalid token characters, and `blank` for a
+        blank model identifier. For `/requestCostBotties` when accepted by the
+        operation, use `invalid_type` for a fractional number and `out_of_range`
+        for an integer outside the allowed range. Issue messages omit submitted
+        values.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+          example:
+            type: /problems/validation-failed
+            title: Validation failed
+            status: 422
+            code: validation_failed
+            detail: Correct the invalid fields and try again.
+            errors:
+              - location: body
+                pointer: /apiBaseUrl
+                code: invalid_url
+                message: Enter an absolute HTTP or HTTPS API base URL with a host.
     InternalError:
       description: An unexpected server failure produces `internal_error`.
       content:
@@ -471,6 +904,127 @@ components:
           minimum: 0
           maximum: 2147483647
           description: Current balance in whole Botties.
+    ModelApiBaseUrl:
+      type: string
+      format: uri
+      pattern: '^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@]+(?:/[^?#]*)?$'
+      description: |
+        Absolute HTTP or HTTPS API base URL with a host and optional port and
+        path. User information, query strings, and fragments are invalid. Include
+        the provider's API version path when it requires one. A trailing slash
+        is allowed.
+      examples: ['http://127.0.0.1:11434/v1']
+    ModelApiToken:
+      type: string
+      format: password
+      not:
+        pattern: '[^!-~]'
+      writeOnly: true
+      description: |
+        Provider credential consisting of visible ASCII characters. Submit an
+        empty string for a provider that requires no credential. Mask this field
+        in the form and exclude its value from responses and logs.
+    ModelName:
+      type: string
+      pattern: '\S'
+      description: Provider model identifier containing at least one non-whitespace character. Use it exactly as submitted.
+      examples: ['gemma3:1b']
+    ModelRequestCost:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 2147483647
+      description: Non-negative cost of one successful chat request, in whole Botties.
+    ModelId:
+      type: string
+      pattern: '^[1-9][0-9]*$'
+      maxLength: 19
+      description: Positive decimal string with a numeric value at most 9223372036854775807. Clients treat it as opaque.
+      examples: ['1']
+    ModelConnectionRequest:
+      type: object
+      additionalProperties: false
+      required: [apiBaseUrl, apiToken, name]
+      properties:
+        apiBaseUrl:
+          $ref: '#/components/schemas/ModelApiBaseUrl'
+        apiToken:
+          $ref: '#/components/schemas/ModelApiToken'
+        name:
+          $ref: '#/components/schemas/ModelName'
+    ModelCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [apiBaseUrl, apiToken, name, requestCostBotties]
+      properties:
+        apiBaseUrl:
+          $ref: '#/components/schemas/ModelApiBaseUrl'
+        apiToken:
+          $ref: '#/components/schemas/ModelApiToken'
+        name:
+          $ref: '#/components/schemas/ModelName'
+        requestCostBotties:
+          $ref: '#/components/schemas/ModelRequestCost'
+        providerName:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+    ModelPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        apiBaseUrl:
+          $ref: '#/components/schemas/ModelApiBaseUrl'
+        apiToken:
+          $ref: '#/components/schemas/ModelApiToken'
+        name:
+          $ref: '#/components/schemas/ModelName'
+        requestCostBotties:
+          $ref: '#/components/schemas/ModelRequestCost'
+        providerName:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+    Model:
+      type: object
+      required: [id, apiBaseUrl, name, requestCostBotties, providerName, description, hasApiToken]
+      not:
+        required: [apiToken]
+      properties:
+        id:
+          $ref: '#/components/schemas/ModelId'
+        apiBaseUrl:
+          $ref: '#/components/schemas/ModelApiBaseUrl'
+        name:
+          $ref: '#/components/schemas/ModelName'
+        requestCostBotties:
+          $ref: '#/components/schemas/ModelRequestCost'
+        providerName:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+        hasApiToken:
+          type: boolean
+          description: Whether the model has a non-empty stored API token.
+    ModelPage:
+      type: object
+      required: [items, page, pageSize, hasNext]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
     Problem:
       type: object
       required: [type, title, status, code, detail]

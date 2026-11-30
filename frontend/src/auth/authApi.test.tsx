@@ -140,6 +140,8 @@ describe("protected account restoration", () => {
     );
     const markup = protectedMarkup(access, true);
     expect(markup).toContain("Signed in as sample-admin.");
+    expect(markup).toContain('role="tab"');
+    expect(markup).toContain("Models");
     expect(markup).toContain('href="/account"');
     expect(markup).toContain("Sign out");
   });
@@ -165,6 +167,7 @@ describe("protected account restoration", () => {
     const markup = protectedMarkup(await checkAccountAccess(true), true);
     expect(markup).toContain("does not have administrator access");
     expect(markup).not.toContain("sample-admin");
+    expect(markup).not.toContain("Models");
   });
 
   it("offers a retry after a server failure", async () => {

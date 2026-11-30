@@ -4,7 +4,7 @@
 
 A visitor can find a published bot, register or sign in, choose an available model, and have a conversation with the bot. The signed-in user can reopen the conversation and see the remaining Bottie balance. One synthetic published bot and one locally configured Ollama model are enough to demonstrate this flow. Registration provides 150 Botties for the first requests.
 
-The first technical milestone is an administrator adding a local Ollama model after confirming it can generate a response (slices 1–3). Basic chat is available after slice 6. The first release with Bottie charging is ready after slice 7. Plan the remaining workflows in the [draft MVP specification](product-specification.md) after the first release is ready.
+The first technical milestone is an administrator testing and managing local Ollama models (slices 1–3). Basic chat is available after slice 6. The first release with Bottie charging is ready after slice 7. Plan the remaining workflows in the [draft MVP specification](product-specification.md) after the first release is ready.
 
 Each slice delivers its PostgreSQL changes, server behavior and authorization, API contract, and React workflow together. Add Flyway migrations as the relevant entities enter the product. Use the [architecture](architecture.md), [domain model](entity-domain-model.md), and [API conventions](api-conventions.md) for implementation and document each endpoint contract in its slice. Use the [local setup](../README.md#local-infrastructure) and synthetic test data throughout.
 
@@ -47,18 +47,24 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 **Depends on** slice 1 for the `users` table and shared sign-in flow.
 
-### 3. Add a model and test its connection
+### 3. Manage models and test connections
 
-**Story.** As an administrator, I can enter a model's settings, test that it responds, and save the model for future chats.
+**Story.** As an administrator, I can add, list, view, edit, and delete models for future chats. I can test a model's connection before saving its settings.
+
+**API contract.** The [OpenAPI YAML](openapi.yaml) defines model creation and listing at `/api/v1/models`, viewing, updating, and deleting at `/api/v1/models/{modelId}`, and connection testing at `/api/v1/models/test-connection`.
+
+**Implementation plan.** [Slice 3 implementation plan](slice-3-implementation-plan.md).
 
 **Acceptance criteria**
 
-- The Models tab has an Add Model form with the API base URL, API token, model identifier, and request cost in Botties. The token field is masked.
-- Before saving, the administrator can click **Test connection**. The backend uses the current form settings to send a short fixed prompt to the specified model. The form reports success when the model returns a valid generated reply, and shows a sanitized error on failure or a timeout at 60 seconds.
-- The test leaves model records and Bottie balances unchanged. The administrator can correct the form and try again. Saving is a separate action that persists the model in PostgreSQL, with a case-insensitively unique identifier and a non-negative whole-Bottie cost.
-- The server restricts testing and saving to administrators. The slice is verified by testing and saving a local Ollama model through the form.
+- The Models tab lists saved models with pagination. The administrator can add a model, open its details, edit it, and confirm its deletion. The list and details reflect committed changes after reload.
+- The forms expose the API base URL, model identifier, request cost in Botties, optional provider name and description, and a masked API token input. Editing lets the administrator keep, replace, or clear the stored token. The token value stays out of API responses. Local Ollama can use an empty token.
+- **Test connection** sends a short fixed prompt using the URL, identifier, and explicit token value from the current form. The form reports a valid generated reply as success, shows a sanitized provider failure, and reports a timeout at 60 seconds. Testing leaves model records and Bottie balances unchanged.
+- Creating and updating persist settings in PostgreSQL independently of testing. The API enforces a case-insensitively unique identifier and a non-negative whole-Bottie cost. Deletion permanently removes the model row and its stored token. The model disappears from the list, and requests for its old ID return `404`. Adding a model with the same identifier creates a record with a new ID.
+- The server restricts all model operations to active administrators and requires CSRF protection on writes and connection tests. Verify the full workflow with a local Ollama model.
+- The backend logs model operations using the existing structured logs and request ID correlation. The logs cover reads, successful writes, connection test outcomes, and rejected or failed requests. Sensitive values stay out of the logs.
 
-**Depends on** slice 1 and local Ollama. This slice introduces `models` and the provider client that chat will reuse.
+**Depends on** slice 1 and local Ollama. This slice introduces `models` and the provider client that chat will reuse. Slice 6 adds the foreign keys that clear model references on deletion.
 
 ### 4. Create and manage bots
 
@@ -88,17 +94,18 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 6. Start and continue a basic chat
 
-**Story.** As a signed-in user, I can open a chat with a published character, choose an active model, send messages, and return to my saved conversation.
+**Story.** As a signed-in user, I can open a chat with a published character, choose an available model, send messages, and return to my saved conversation.
 
 **Acceptance criteria**
 
-- **Start chat** opens the selected bot's chat page. For a new chat, the user selects a model from the active list. The API validates the selection and saves it with the conversation on the first submitted message. PostgreSQL enforces one current conversation per user and bot, including when first messages arrive concurrently.
+- **Start chat** opens the selected bot's chat page. For a new chat, the user selects an available model. The API validates the selection and saves it with the conversation on the first submitted message. PostgreSQL enforces one current conversation per user and bot, including when first messages arrive concurrently.
 - On each send, the server uses the bot's current meta-prompt as the system prompt, followed by the conversation history in order and the new user message. The server calls the selected LLM and returns the complete reply in a single HTTP response. The browser displays it after the request completes.
 - PostgreSQL stores user messages and successful assistant replies, including the model name used for each reply. Reopening the chat restores the ordered history and the selected model. The API limits access to the conversation and messages to their owner.
 - A provider error or a timeout after 60 seconds leaves the submitted user message in history. The UI shows a sanitized error, and no assistant reply or error entry is added to history.
 - Hard-deleting a bot also removes its conversations and messages.
+- Deleting a model clears its references in conversations and messages via `ON DELETE SET NULL`. Chat history and recorded model names remain visible. Affected conversations require a model selection before the next message, even if an administrator has added a model with the same name again.
 
-**Depends on** slices 2, 3, and 5 for the regular user session, provider client and model list, and bot detail page. This slice introduces `conversations` and `messages`. Verify with active local models configured at zero cost until slice 7 adds charging.
+**Depends on** slices 2, 3, and 5 for the regular user session, provider client and model list, and bot detail page. This slice introduces `conversations` and `messages`. Verify with local models configured at zero cost until slice 7 adds charging.
 
 ### 7. Spend Botties on successful replies
 

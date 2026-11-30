@@ -44,9 +44,9 @@ Protected account operations read the current blocked flag. Protected writes che
 
 ## Logging
 
-The backend logs API completions and account outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account events produced during that request. The request log uses route templates or known static routes. Registration, reward, and username change events are emitted after the transaction commits.
+The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model detail routes use the `/api/v1/models/{modelId}` template even when security rejects a request before handler mapping.
 
-Application log fields use internal account IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, and query strings. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email values. See the [console format settings](../README.md#backend-logs).
+Application log fields use internal account and model IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, query strings, model settings, and provider payloads. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email addresses and model identifiers. See the [console format settings](../README.md#backend-logs).
 
 ## API
 

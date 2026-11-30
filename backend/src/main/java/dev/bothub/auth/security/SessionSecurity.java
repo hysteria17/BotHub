@@ -2,6 +2,7 @@ package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
 import dev.bothub.auth.application.AccountAuthentication;
+import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
@@ -67,20 +68,24 @@ class SessionSecurity {
                         csrf ->
                                 csrf.csrfTokenRepository(csrfTokens)
                                         .csrfTokenRequestHandler(headerOnlyCsrfHandler()))
-                .addFilterBefore(new ProtectedWriteFilter(accounts, mapper), CsrfFilter.class)
+                .addFilterBefore(new ProtectedAccountFilter(accounts, mapper), CsrfFilter.class)
                 .exceptionHandling(
                         errors ->
                                 errors.authenticationEntryPoint(
                                                 (request, response, cause) ->
-                                                        ApiProblem.AUTHENTICATION_REQUIRED.write(
-                                                                response, mapper))
+                                                        ModelRequest.recordProblem(
+                                                                        request,
+                                                                        ApiProblem
+                                                                                .AUTHENTICATION_REQUIRED)
+                                                                .write(response, mapper))
                                         .accessDeniedHandler(
                                                 (request, response, cause) -> {
                                                     ApiProblem problem =
                                                             cause instanceof CsrfException
                                                                     ? ApiProblem.CSRF_FAILED
                                                                     : ApiProblem.ACCESS_DENIED;
-                                                    problem.write(response, mapper);
+                                                    ModelRequest.recordProblem(request, problem)
+                                                            .write(response, mapper);
                                                 }))
                 .authorizeHttpRequests(
                         auth ->
@@ -90,6 +95,9 @@ class SessionSecurity {
                                                 "/api/v1/auth/register")
                                         .permitAll()
                                         .requestMatchers("/api/v1/users/me", "/api/v1/auth/logout")
+                                        .authenticated()
+                                        .requestMatchers(
+                                                request -> ModelRequest.route(request) != null)
                                         .authenticated()
                                         .anyRequest()
                                         .denyAll())

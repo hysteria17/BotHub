@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { ModelsTab } from "../models/ModelsTab";
 import {
   ApiError,
   checkAccountAccess,
@@ -173,9 +174,12 @@ function SignedInContent({
     <>
       <p>Signed in as {account.username}.</p>
       {adminOnly ? (
-        <p>
-          <a href="/account">Account</a>
-        </p>
+        <>
+          <p>
+            <a href="/account">Account</a>
+          </p>
+          <ModelsTab onDenied={onDenied} onSessionEnded={onSessionEnded} />
+        </>
       ) : (
         <>
           <p>

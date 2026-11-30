@@ -2,6 +2,7 @@ package dev.bothub.auth.security;
 
 import dev.bothub.auth.api.ApiProblem;
 import dev.bothub.auth.application.AccountAuthentication;
+import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,8 +20,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
-final class ProtectedWriteFilter extends OncePerRequestFilter {
-    private static final Logger LOGGER = LoggerFactory.getLogger(ProtectedWriteFilter.class);
+final class ProtectedAccountFilter extends OncePerRequestFilter {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ProtectedAccountFilter.class);
     private static final RequestMatcher PROTECTED_WRITES =
             new OrRequestMatcher(
                     PathPatternRequestMatcher.withDefaults()
@@ -31,14 +32,14 @@ final class ProtectedWriteFilter extends OncePerRequestFilter {
     private final AccountAuthentication accounts;
     private final ObjectMapper mapper;
 
-    ProtectedWriteFilter(AccountAuthentication accounts, ObjectMapper mapper) {
+    ProtectedAccountFilter(AccountAuthentication accounts, ObjectMapper mapper) {
         this.accounts = accounts;
         this.mapper = mapper;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !PROTECTED_WRITES.matches(request);
+        return !PROTECTED_WRITES.matches(request) && ModelRequest.route(request) == null;
     }
 
     @Override
@@ -49,22 +50,34 @@ final class ProtectedWriteFilter extends OncePerRequestFilter {
         if (authentication == null
                 || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof Long userId)) {
-            ApiProblem.AUTHENTICATION_REQUIRED.write(response, mapper);
+            reject(request, response, ApiProblem.AUTHENTICATION_REQUIRED);
             return;
         }
         try {
-            accounts.currentAccount(userId);
+            if (ModelRequest.route(request) == null) {
+                accounts.currentAccount(userId);
+            } else {
+                accounts.requireAdministrator(userId);
+                ModelRequest.accountResolved(request, userId);
+            }
         } catch (AuthenticationCredentialsNotFoundException error) {
-            ApiProblem.AUTHENTICATION_REQUIRED.write(response, mapper);
+            reject(request, response, ApiProblem.AUTHENTICATION_REQUIRED);
             return;
         } catch (AccessDeniedException error) {
-            ApiProblem.ACCESS_DENIED.write(response, mapper);
+            ModelRequest.accountResolved(request, userId);
+            reject(request, response, ApiProblem.ACCESS_DENIED);
             return;
         } catch (RuntimeException error) {
             LOGGER.error("Account access check failed ({})", error.getClass().getSimpleName());
-            ApiProblem.INTERNAL_ERROR.write(response, mapper);
+            reject(request, response, ApiProblem.INTERNAL_ERROR);
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private void reject(
+            HttpServletRequest request, HttpServletResponse response, ApiProblem problem)
+            throws IOException {
+        ModelRequest.recordProblem(request, problem).write(response, mapper);
     }
 }

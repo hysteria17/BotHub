@@ -101,6 +101,7 @@ class BootstrapAdministratorPostgresTest {
         return Flyway.configure()
                 .dataSource(jdbcUrl, databaseUser, databasePassword)
                 .schemas(schema)
+                .target("1")
                 .callbacks(new BootstrapAdministrator(environment, passwords))
                 .load();
     }

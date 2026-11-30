@@ -1,5 +1,6 @@
 package dev.bothub.observability;
 
+import dev.bothub.model.api.ModelRequest;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,12 +46,16 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         long startedAt = System.nanoTime();
         response.setHeader("X-Request-ID", requestId);
         try (var correlation = MDC.putCloseable("requestId", requestId)) {
+            var modelRequest = ModelRequest.start(request);
             boolean completed = false;
             try {
                 chain.doFilter(request, response);
                 completed = true;
             } finally {
                 int status = completed || response.isCommitted() ? response.getStatus() : 500;
+                if (modelRequest != null) {
+                    modelRequest.finish(status);
+                }
                 String method = request.getMethod();
                 LOGGER.atInfo()
                         .addKeyValue("event", "http_request")
@@ -69,6 +74,10 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
         if (pattern instanceof String route && route.startsWith("/api/v1/")) {
             return route;
+        }
+        String modelRoute = ModelRequest.route(request);
+        if (modelRoute != null) {
+            return modelRoute;
         }
         String path = applicationPath(request);
         return KNOWN_PATHS.contains(path) ? path : "[unmatched]";

@@ -16,6 +16,7 @@ spring:
   jackson:
     deserialization:
       fail-on-trailing-tokens: true
+      use-big-decimal-for-floats: true
   datasource:
     url: jdbc:postgresql://127.0.0.1:5432/appdb
     username: app

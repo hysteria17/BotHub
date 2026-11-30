@@ -22,13 +22,17 @@ export class ApiError extends Error {
   }
 }
 
-function request(
+export function request(
   path: string,
   options: RequestInit,
   empty: true,
 ): Promise<void>;
-function request<T>(path: string, options?: RequestInit): Promise<T>;
-async function request(path: string, options?: RequestInit, empty?: true) {
+export function request<T>(path: string, options?: RequestInit): Promise<T>;
+export async function request(
+  path: string,
+  options?: RequestInit,
+  empty?: true,
+) {
   const response = await fetch(`/api/v1${path}`, {
     credentials: "same-origin",
     ...options,
@@ -52,7 +56,7 @@ async function request(path: string, options?: RequestInit, empty?: true) {
   return response.json();
 }
 
-async function withCsrf(options: RequestInit): Promise<RequestInit> {
+export async function withCsrf(options: RequestInit): Promise<RequestInit> {
   const { token } = await request<{ token: string }>("/auth/csrf-token");
   return {
     ...options,
