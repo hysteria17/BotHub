@@ -101,17 +101,8 @@ class PaymentHttpTest {
     }
 
     @Test
-    void requiresAnActiveSessionBeforeCsrfChecks(CapturedOutput logs) throws Exception {
-        var requests =
-                List.of(
-                        get(CARDS),
-                        get(CARD),
-                        get(PACKAGES),
-                        post(CARDS),
-                        patch(CARD),
-                        delete(CARD),
-                        post(PURCHASES));
-        for (var request : requests) {
+    void checksCsrfBeforeAccountAuthorization(CapturedOutput logs) throws Exception {
+        for (var request : List.of(get(CARDS), get(CARD), get(PACKAGES))) {
             var anonymous = http.perform(request).andReturn();
             problem(anonymous, 401, "authentication_required");
             assertThat(anonymous.getResponse().getHeader("WWW-Authenticate"))
@@ -121,11 +112,27 @@ class PaymentHttpTest {
         for (var request : List.of(post(CARDS), patch(CARD), delete(CARD), post(PURCHASES))) {
             problem(http.perform(request.session(owner)).andReturn(), 403, "csrf_failed");
         }
+        var denied = write(session(4), delete(CARD));
+        problem(denied, 403, "access_denied");
+        var invalid = http.perform(get(CARDS + "?bad=synthetic").session(owner)).andReturn();
+        problem(invalid, 400, "invalid_query_parameter");
         assertThat(logs.getAll().lines())
                 .anySatisfy(
                         line ->
                                 assertThat(line)
-                                        .contains("http_request", PaymentRoutes.CARD, "403")
+                                        .contains(
+                                                invalid.getResponse().getHeader("X-Request-ID"),
+                                                "http_request",
+                                                "problem=\"invalid_query_parameter\""));
+        assertThat(logs.getAll().lines())
+                .anySatisfy(
+                        line ->
+                                assertThat(line)
+                                        .contains(
+                                                denied.getResponse().getHeader("X-Request-ID"),
+                                                "http_request",
+                                                "path=\"[unmatched]\"",
+                                                "403")
                                         .doesNotContain(CARD));
         verifyNoInteractions(cards, users);
     }

@@ -98,9 +98,8 @@ class ChatHttpTest {
     }
 
     @Test
-    void checksSessionAndActiveAccountBeforeCsrfAndLogsTemplatedPaths(CapturedOutput logs)
-            throws Exception {
-        for (var request : List.of(get(MODELS), get(CURRENT), post(SEND))) {
+    void checksCsrfAndActiveAccountAndLogsTemplatedPaths(CapturedOutput logs) throws Exception {
+        for (var request : List.of(get(MODELS), get(CURRENT))) {
             var response = http.perform(request).andReturn();
             problem(response, 401, "authentication_required");
             assertThat(response.getResponse().getHeader("WWW-Authenticate"))
@@ -108,11 +107,16 @@ class ChatHttpTest {
             problem(http.perform(request.session(session(4))).andReturn(), 403, "access_denied");
         }
         problem(http.perform(post(SEND).session(owner)).andReturn(), 403, "csrf_failed");
+        problem(http.perform(post(SEND)).andReturn(), 403, "csrf_failed");
         assertThat(logs.getAll().lines())
                 .anySatisfy(
                         line ->
                                 assertThat(line)
-                                        .contains("http_request", ChatRoutes.MESSAGES, "403")
+                                        .contains(
+                                                "http_request",
+                                                "path=\"[unmatched]\"",
+                                                "403",
+                                                "problem=\"csrf_failed\"")
                                         .doesNotContain("/42/"));
         verifyNoInteractions(chats, sender);
     }

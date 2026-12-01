@@ -2,8 +2,6 @@ package dev.bothub.auth.api;
 
 import dev.bothub.auth.application.AccountEvents;
 import dev.bothub.auth.application.EmailAlreadyRegisteredException;
-import dev.bothub.model.api.ModelRequest;
-import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -33,13 +31,12 @@ class AuthenticationErrors {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    ResponseEntity<ApiProblem> invalidBody(HttpServletRequest request) {
-        return ModelRequest.recordProblem(request, INVALID_BODY).toResponse();
+    ResponseEntity<ApiProblem> invalidBody() {
+        return INVALID_BODY.toResponse();
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    ResponseEntity<ApiProblem> unsupportedMediaType(
-            HttpMediaTypeNotSupportedException error, HttpServletRequest request) {
+    ResponseEntity<ApiProblem> unsupportedMediaType(HttpMediaTypeNotSupportedException error) {
         var problem =
                 ApiProblem.problem(
                         415,
@@ -49,7 +46,7 @@ class AuthenticationErrors {
                                 .findFirst()
                                 .map(type -> "Use " + type + " for the request body.")
                                 .orElse("Use a supported media type for the request body."));
-        return ModelRequest.recordProblem(request, problem).toResponse();
+        return problem.toResponse();
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
@@ -98,12 +95,9 @@ class AuthenticationErrors {
     }
 
     @ExceptionHandler(RuntimeException.class)
-    ResponseEntity<ApiProblem> internalError(RuntimeException error, HttpServletRequest request) {
-        if (ModelRequest.from(request) != null) {
-            return ModelRequest.recordProblem(request, ApiProblem.INTERNAL_ERROR).toResponse();
-        }
+    ResponseEntity<ApiProblem> internalError(RuntimeException error) {
         // Exception details can contain user input or database values.
-        LOGGER.error("Authentication request failed ({})", error.getClass().getSimpleName());
+        LOGGER.error("API request failed ({})", error.getClass().getSimpleName());
         return ApiProblem.INTERNAL_ERROR.toResponse();
     }
 }

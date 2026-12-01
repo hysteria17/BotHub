@@ -12,9 +12,16 @@ public class ModelConnectionTest {
         this.provider = provider;
     }
 
-    public void test(Connection connection) {
-        provider.complete(
-                connection,
-                List.of(new ModelProvider.Message("user", "Reply with a short greeting.")));
+    public void test(long accountId, Connection connection) {
+        try {
+            provider.complete(
+                    connection,
+                    List.of(new ModelProvider.Message("user", "Reply with a short greeting.")));
+        } catch (ModelOperationException error) {
+            ModelEvents.failure(
+                    "model_connection_test_failed", accountId, null, error.failure().code());
+            throw error;
+        }
+        ModelEvents.success("model_connection_test_succeeded", accountId, null);
     }
 }

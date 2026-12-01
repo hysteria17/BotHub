@@ -226,10 +226,10 @@ paths:
       summary: Sign out of the current browser session
       description: |
         Require an active account and a valid CSRF token for the authenticated
-        session. Check session authentication before CSRF. Send this request
+        session. Check CSRF first. Send this request
         without a body. Invalidate the current server-side session and its CSRF
         token, and expire its browser cookie. Other sessions remain active.
-        A protected request using the ended session returns `401`. The browser
+        A protected read using the ended session returns `401`. The browser
         returns to the sign-in page and obtains a fresh CSRF token before the
         next sign-in attempt.
       security:
@@ -289,7 +289,7 @@ paths:
       summary: Change the signed-in account's public username
       description: |
         Resolve the target account solely from the authenticated session and
-        require that it is active. Check session authentication before CSRF.
+        require that it is active. Check CSRF first.
         A caller can change only their own username, including when signed in
         as an administrator. There is no account selector in the request.
 
@@ -349,7 +349,7 @@ paths:
       summary: Test a model connection with the current form settings
       description: |
         Require an authenticated, active administrator and a valid CSRF token.
-        Check the session and account before CSRF. Validate the body before
+        Check CSRF first. Validate the body before
         making the provider request.
 
         Send one non-streaming OpenAI-compatible chat completion request to
@@ -507,7 +507,7 @@ paths:
       summary: Save a model for future chats
       description: |
         Require an authenticated, active administrator and a valid CSRF token.
-        Check the session and account before CSRF. Validate the submitted
+        Check CSRF first. Validate the submitted
         settings and create a model in PostgreSQL. Save is an independent
         operation with no provider call or requirement for proof of a test.
 
@@ -607,7 +607,7 @@ paths:
       summary: Update a saved model
       description: |
         Require an authenticated, active administrator and a valid CSRF token.
-        Check the session and account before CSRF. Apply the merge patch to the
+        Check CSRF first. Apply the merge patch to the
         current model atomically. Omitted fields preserve stored values.
         An empty object returns the current settings. Explicit `null` clears
         `providerName` or `description`. To clear the required stored token,
@@ -673,7 +673,7 @@ paths:
       summary: Permanently delete a model configuration
       description: |
         Require an authenticated, active administrator and a valid CSRF token.
-        Check the session and account before CSRF. Send this request without a
+        Check CSRF first. Send this request without a
         body. Permanently delete the PostgreSQL row, including its API token.
         The model disappears from the list. Later detail, update, and delete
         requests for its ID return `404`. Its name becomes available for reuse
@@ -908,7 +908,7 @@ paths:
       summary: Create an unpublished bot owned by the signed-in account
       description: |
         Resolve the owner from the signed-in account for both regular users
-        and administrators. Check the session and account before CSRF. The
+        and administrators. Check CSRF first. The
         server assigns `id`, `ownerId`, and `published`. A new bot starts with
         `published: false`. Store an omitted greeting as null.
 
@@ -1004,7 +1004,7 @@ paths:
       operationId: updateBot
       summary: Edit a bot or change its publication status
       description: |
-        Check the session and account before CSRF. Require ownership or
+        Check CSRF first. Require ownership or
         administrator privileges for the target bot. Preserve the stored owner
         and ID on every update.
 
@@ -1068,7 +1068,7 @@ paths:
       operationId: deleteBot
       summary: Permanently delete a bot
       description: |
-        Check the session and account before CSRF. Require ownership or
+        Check CSRF first. Require ownership or
         administrator privileges for the target bot. Send this request without
         a body. Permanently remove the bot. Once deletion commits, its name
         can be reused and subsequent management requests for its ID return
@@ -1225,7 +1225,7 @@ paths:
       operationId: sendChatMessage
       summary: Submit a user message and receive the complete model reply
       description: |
-        Check the active session before CSRF. Resolve the chat by the caller's
+        Check CSRF first. Resolve the chat by the caller's
         account and the published bot ID. Administrators use their own chat.
         Unknown query parameters are invalid. The body may explicitly select a
         saved model by ID on any send, including when switching models in an
@@ -1427,8 +1427,8 @@ paths:
       operationId: createPaymentCard
       summary: Save a synthetic test card
       description: |
-        Require an authenticated, active account and a valid CSRF token. Check
-        the session and account before CSRF. Assign card ownership from the
+        Require an authenticated, active account and a valid CSRF token.
+        Check CSRF first. Assign card ownership from the
         session and return the saved card after commit. Accept synthetic test
         data only. Full card numbers and CVCs are write-only and stay out of
         responses, diagnostics, and logs. Clients do not automatically retry
@@ -1520,7 +1520,7 @@ paths:
       summary: Edit an owned test card
       description: |
         Require an authenticated, active card owner and a valid CSRF token.
-        Check the session and account before CSRF. Apply the merge patch
+        Check CSRF first. Apply the merge patch
         atomically to the latest committed card. Omitted fields keep their
         saved values, including the number and CVC. An empty object returns
         the current card. Each stored field is required, so explicit `null`
@@ -1569,7 +1569,7 @@ paths:
       summary: Permanently delete an owned test card
       description: |
         Require an authenticated, active card owner and a valid CSRF token.
-        Check the session and account before CSRF. Send this request without a
+        Check CSRF first. Send this request without a
         body. Permanently delete the card. Later requests for the same ID
         return `404`, including purchases that select it.
       security:
@@ -1633,8 +1633,8 @@ paths:
       operationId: purchaseBottiePackage
       summary: Simulate a Bottie package purchase with a saved test card
       description: |
-        Require an authenticated, active account and a valid CSRF token. Check
-        the session and account before CSRF. Resolve package price and amount
+        Require an authenticated, active account and a valid CSRF token.
+        Check CSRF first. Resolve package price and amount
         from server configuration. In one transaction, lock the account row
         used by chat charges and sign-in rewards, verify the selected card is
         still owned by the caller, and credit the configured Bottie amount.
@@ -1876,18 +1876,19 @@ components:
             detail: Sign in to continue.
     ProtectedWriteForbidden:
       description: |
-        An authenticated session belonging to a blocked account produces
-        `access_denied`. An active authenticated session with a missing or
-        invalid CSRF token produces `csrf_failed`.
+        A missing or invalid CSRF token produces `csrf_failed` before session
+        and account checks. Once CSRF passes, a blocked account produces
+        `access_denied`.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     AdminWriteForbidden:
       description: |
-        A blocked account or an authenticated account without administrator
-        privileges produces `access_denied`. An active administrator with a
-        missing or invalid CSRF token receives `csrf_failed`.
+        A missing or invalid CSRF token produces `csrf_failed` before session,
+        account, and role checks. Once CSRF passes, a blocked account or an
+        authenticated account without administrator privileges produces
+        `access_denied`.
       content:
         application/problem+json:
           schema:

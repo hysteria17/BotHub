@@ -6,7 +6,6 @@ import dev.bothub.model.domain.ModelSettings;
 import dev.bothub.model.persistence.Model;
 import dev.bothub.model.persistence.ModelRepository;
 import java.util.List;
-import java.util.function.LongConsumer;
 import java.util.function.UnaryOperator;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,8 +28,8 @@ public class ModelManagement {
         return new Page(items, query.page(), query.pageSize(), rows.size() > query.pageSize());
     }
 
-    public ModelDetails view(long id, LongConsumer identified) {
-        return identify(models.findById(id).orElseThrow(this::notFound), identified).details();
+    public ModelDetails view(long id) {
+        return models.findById(id).orElseThrow(this::notFound).details();
     }
 
     @Transactional
@@ -42,9 +41,8 @@ public class ModelManagement {
     }
 
     @Transactional
-    public ModelDetails update(
-            long accountId, long id, LongConsumer identified, UnaryOperator<ModelSettings> patch) {
-        Model model = lock(id, identified);
+    public ModelDetails update(long accountId, long id, UnaryOperator<ModelSettings> patch) {
+        Model model = lock(id);
         model.update(patch.apply(model.settings()));
         save(model);
         events.onCommit(ModelEvents.Change.UPDATED, accountId, id);
@@ -52,8 +50,8 @@ public class ModelManagement {
     }
 
     @Transactional
-    public void delete(long accountId, long id, LongConsumer identified) {
-        models.delete(lock(id, identified));
+    public void delete(long accountId, long id) {
+        models.delete(lock(id));
         events.onCommit(ModelEvents.Change.DELETED, accountId, id);
     }
 
@@ -70,13 +68,8 @@ public class ModelManagement {
         }
     }
 
-    private Model lock(long id, LongConsumer identified) {
-        return identify(models.lockById(id).orElseThrow(this::notFound), identified);
-    }
-
-    private static Model identify(Model model, LongConsumer identified) {
-        identified.accept(model.getId());
-        return model;
+    private Model lock(long id) {
+        return models.lockById(id).orElseThrow(this::notFound);
     }
 
     private ModelOperationException notFound() {

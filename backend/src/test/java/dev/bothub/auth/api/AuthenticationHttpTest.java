@@ -145,7 +145,7 @@ class AuthenticationHttpTest {
                                                 "http_request",
                                                 rejectedId,
                                                 "POST",
-                                                "/api/v1/auth/login",
+                                                "path=\"[unmatched]\"",
                                                 "403",
                                                 "durationMs"));
         assertThat(output.getAll().lines())
@@ -462,9 +462,9 @@ class AuthenticationHttpTest {
     }
 
     @Test
-    void checksProtectedWriteAuthenticationAndBlockedStatusBeforeCsrf() throws Exception {
-        assertProblem(patch(null, null, MERGE_PATCH, "{"), 401, "authentication_required");
-        assertProblem(post(LOGOUT, null, null, null, null), 401, "authentication_required");
+    void checksCsrfBeforeProtectedWriteAuthenticationAndBlockedStatus() throws Exception {
+        assertProblem(patch(null, null, MERGE_PATCH, "{"), 403, "csrf_failed");
+        assertProblem(post(LOGOUT, null, null, null, null), 403, "csrf_failed");
         MvcResult provisional = get(TOKEN, null);
         MockHttpSession anonymous = session(provisional);
         String anonymousToken = json(provisional).get("token").asString();
@@ -480,11 +480,14 @@ class AuthenticationHttpTest {
         MockHttpSession session = signedInSession();
         assertProblem(patch(session, "invalid", MERGE_PATCH, "{"), 403, "csrf_failed");
         assertProblem(post(LOGOUT, session, null, null, null), 403, "csrf_failed");
+        String validToken = json(get(TOKEN, session)).get("token").asString();
         when(user.isBlocked()).thenReturn(true);
-        assertProblem(patch(session, null, MERGE_PATCH, "{"), 403, "access_denied");
-        assertProblem(post(LOGOUT, session, "invalid", null, null), 403, "access_denied");
+        assertProblem(patch(session, null, MERGE_PATCH, "{"), 403, "csrf_failed");
+        assertProblem(patch(session, validToken, MERGE_PATCH, "{"), 403, "access_denied");
+        assertProblem(post(LOGOUT, session, validToken, null, null), 403, "access_denied");
         when(users.findById(41L)).thenReturn(Optional.empty());
-        assertProblem(patch(session, null, MERGE_PATCH, "{}"), 401, "authentication_required");
+        assertProblem(
+                patch(session, validToken, MERGE_PATCH, "{}"), 401, "authentication_required");
     }
 
     @Test
@@ -520,8 +523,8 @@ class AuthenticationHttpTest {
                                         .cookie(oldCookie)
                                         .header("X-CSRF-TOKEN", token))
                         .andReturn(),
-                401,
-                "authentication_required");
+                403,
+                "csrf_failed");
         assertThat(get(ACCOUNT, second).getResponse().getStatus()).isEqualTo(200);
 
         MockHttpSession signedInAgain = signedInSession();

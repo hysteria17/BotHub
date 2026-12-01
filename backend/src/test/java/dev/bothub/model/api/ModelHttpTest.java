@@ -48,6 +48,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -154,43 +155,45 @@ class ModelHttpTest {
     }
 
     @Test
-    void authorizesEveryOperationBeforeCsrfAndRequestProcessing(CapturedOutput output)
+    void checksCsrfBeforeRefreshingAccountAndAuthorizingModels(CapturedOutput output)
             throws Exception {
-        var requests =
-                List.of(
-                        get(MODELS + "?unknown=synthetic-query"),
-                        get(MODELS + "/synthetic-path"),
-                        post(MODELS).contentType(JSON).content("{bad"),
-                        post(TEST).contentType(JSON).content("{bad"),
-                        patch(MODELS + "/synthetic-path").contentType(JSON).content("{bad"),
-                        delete(MODELS + "/synthetic-path"));
-        for (var request : requests) {
-            var missing = http.perform(request).andReturn();
-            assertProblem(missing, 401, "authentication_required");
-            assertThat(missing.getResponse().getHeader("WWW-Authenticate"))
-                    .isEqualTo("Session realm=\"BotHub\"");
-        }
-
-        when(administrator.isAdmin()).thenReturn(false);
-        for (var request : requests) {
-            assertProblem(http.perform(request.session(session)).andReturn(), 403, "access_denied");
-        }
-        when(administrator.isAdmin()).thenReturn(true);
-        when(administrator.isBlocked()).thenReturn(true);
-        assertProblem(perform(delete(DETAIL)), 403, "access_denied");
-        when(administrator.isBlocked()).thenReturn(false);
+        assertProblem(http.perform(post(MODELS)).andReturn(), 403, "csrf_failed");
+        assertProblem(perform(post(TEST).header("X-CSRF-TOKEN", "invalid")), 403, "csrf_failed");
         var missingCsrf =
                 perform(patch(MODELS + "/synthetic-path").contentType(JSON).content("{bad"));
         assertProblem(missingCsrf, 403, "csrf_failed");
-        assertThat(output.getAll().lines())
-                .anySatisfy(
-                        line ->
-                                assertThat(line)
-                                        .contains(
-                                                requestId(missingCsrf),
-                                                "model_request_rejected",
-                                                "accountId=\"41\"",
-                                                "csrf_failed"));
+        assertThat(perform(get("/api/v1/auth/csrf-token")).getResponse().getStatus())
+                .isEqualTo(200);
+        verifyNoInteractions(users);
+
+        var missing = http.perform(get(MODELS + "?unknown=synthetic-query")).andReturn();
+        assertProblem(missing, 401, "authentication_required");
+        assertThat(missing.getResponse().getHeader("WWW-Authenticate"))
+                .isEqualTo("Session realm=\"BotHub\"");
+
+        assertThat(perform(get(MODELS)).getResponse().getStatus()).isEqualTo(200);
+        when(administrator.isAdmin()).thenReturn(false);
+        assertProblem(perform(get(MODELS)), 403, "access_denied");
+        for (var request :
+                List.of(
+                        post(MODELS).contentType(JSON).content("{bad"),
+                        post(TEST).contentType(JSON).content("{bad"),
+                        patch(MODELS + "/synthetic-path").contentType(JSON).content("{bad"),
+                        delete(DETAIL))) {
+            assertProblem(write(request), 403, "access_denied");
+        }
+        when(administrator.isAdmin()).thenReturn(true);
+        when(administrator.isBlocked()).thenReturn(true);
+        assertProblem(write(delete(DETAIL)), 403, "access_denied");
+        when(administrator.isBlocked()).thenReturn(false);
+        assertThat(perform(get(MODELS)).getResponse().getStatus()).isEqualTo(200);
+        var saved =
+                (SecurityContext)
+                        session.getAttribute(
+                                HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(saved.getAuthentication().getPrincipal()).isEqualTo(41L);
+        assertThat(saved.getAuthentication().getAuthorities()).isEmpty();
+
         assertThat(output.getAll().lines())
                 .anySatisfy(
                         line ->
@@ -198,18 +201,20 @@ class ModelHttpTest {
                                         .contains(
                                                 requestId(missingCsrf),
                                                 "http_request",
-                                                MODELS + "/{modelId}",
+                                                "path=\"[unmatched]\"",
                                                 "403",
+                                                "problem=\"csrf_failed\"",
                                                 "durationMs"));
-        assertThat(output.getAll()).doesNotContain("synthetic-query", "/synthetic-path");
-        verifyNoInteractions(repository, provider);
+        assertThat(output.getAll())
+                .doesNotContain("synthetic-query", "/synthetic-path", "model_request_rejected");
+        verifyNoInteractions(provider);
     }
 
     @Test
     void handlesAllCrudMethodsAndNeverIncludesStoredCredentials(CapturedOutput output)
             throws Exception {
-        var empty = json(perform(get(MODELS)));
-        assertThat(empty)
+        var empty = perform(get(MODELS));
+        assertThat(json(empty))
                 .isEqualTo(
                         mapper.readTree(
                                 "{\"items\":[],\"page\":0,\"pageSize\":25,\"hasNext\":false}"));
@@ -221,8 +226,8 @@ class ModelHttpTest {
         assertThat(details.get("name").asString()).isEqualTo(" Synthetic/Model ");
         assertThat(details.has("apiToken")).isFalse();
         assertThat(details.get("hasApiToken").asBoolean()).isTrue();
-        assertThat(json(perform(get(created.getResponse().getHeader("Location")))))
-                .isEqualTo(details);
+        var viewed = perform(get(created.getResponse().getHeader("Location")));
+        assertThat(json(viewed)).isEqualTo(details);
         assertThat(json(perform(get(MODELS))).get("items").get(0)).isEqualTo(details);
 
         var changed =
@@ -247,7 +252,8 @@ class ModelHttpTest {
         assertThat(deleted.getResponse().getStatus()).isEqualTo(204);
         assertThat(deleted.getResponse().getContentAsString()).isEmpty();
         assertThat(json(perform(get(MODELS))).get("items").isEmpty()).isTrue();
-        assertProblem(perform(get(DETAIL)), 404, "model_not_found");
+        var notFound = perform(get(DETAIL));
+        assertProblem(notFound, 404, "model_not_found");
         assertProblem(
                 write(patch(DETAIL).contentType(MERGE_PATCH).content("{}")),
                 404,
@@ -262,7 +268,9 @@ class ModelHttpTest {
                                 unchanged,
                                 "model_updated",
                                 deleted,
-                                "model_deleted")
+                                "model_deleted",
+                                viewed,
+                                "model_viewed")
                         .entrySet()) {
             assertThat(
                             output.getAll()
@@ -275,6 +283,12 @@ class ModelHttpTest {
                     .asString()
                     .contains("success", "accountId=\"41\"", "modelId=\"1\"");
         }
+        assertThat(output.getAll().lines().filter(line -> line.contains(requestId(empty))))
+                .anySatisfy(line -> assertThat(line).contains("model_listed", "accountId=\"41\""));
+        assertThat(output.getAll().lines().filter(line -> line.contains(requestId(notFound))))
+                .singleElement()
+                .asString()
+                .contains("http_request", "problem=\"model_not_found\"");
         assertThat(output.getAll())
                 .doesNotContain(
                         "synthetic-credential",
@@ -386,6 +400,10 @@ class ModelHttpTest {
         var appender = new ListAppender<ILoggingEvent>();
         appender.start();
         logger.addAppender(appender);
+        var httpLogger = (Logger) LoggerFactory.getLogger(ApiRequestLoggingFilter.class);
+        var httpAppender = new ListAppender<ILoggingEvent>();
+        httpAppender.start();
+        httpLogger.addAppender(httpAppender);
         var encoder = new StructuredLogEncoder();
         encoder.setContext(logger.getLoggerContext());
         encoder.setFormat("logstash");
@@ -412,7 +430,7 @@ class ModelHttpTest {
                                 "synthetic reply");
                 entries.add(mapper.readTree(bytes));
             }
-            assertThat(entries).hasSize(4);
+            assertThat(entries).hasSize(3);
             assertLog(entries.get(0), success, "model_connection_test_succeeded", null);
             assertLog(
                     entries.get(1),
@@ -424,7 +442,26 @@ class ModelHttpTest {
                     timeout,
                     "model_connection_test_failed",
                     "model_provider_timeout");
-            assertLog(entries.get(3), rejected, "model_request_rejected", "csrf_failed");
+            var requests =
+                    httpAppender.list.stream()
+                            .map(event -> mapper.readTree(encoder.encode(event)))
+                            .toList();
+            assertThat(requests)
+                    .filteredOn(
+                            entry -> entry.get("requestId").asString().equals(requestId(rejected)))
+                    .singleElement()
+                    .satisfies(
+                            entry -> {
+                                assertThat(entry.get("event").asString()).isEqualTo("http_request");
+                                assertThat(entry.get("problem").asString())
+                                        .isEqualTo("csrf_failed");
+                                assertThat(entry.get("path").asString()).isEqualTo("[unmatched]");
+                            });
+            assertThat(requests)
+                    .filteredOn(
+                            entry -> entry.get("requestId").asString().equals(requestId(success)))
+                    .singleElement()
+                    .satisfies(entry -> assertThat(entry.has("problem")).isFalse());
             assertThat(output.getAll())
                     .doesNotContain(
                             "synthetic-token",
@@ -433,6 +470,8 @@ class ModelHttpTest {
                             "synthetic reply");
         } finally {
             logger.detachAppender(appender);
+            httpLogger.detachAppender(httpAppender);
+            httpAppender.stop();
             encoder.stop();
             appender.stop();
         }

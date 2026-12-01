@@ -318,21 +318,18 @@ class BotHttpTest {
     }
 
     @Test
-    void checksSessionAndCurrentAccountBeforeCsrfAndLogsRedactedRoutes(CapturedOutput output)
-            throws Exception {
+    void checksCsrfAndCurrentAccountAndLogsRedactedRoutes(CapturedOutput output) throws Exception {
         for (var request :
-                List.of(
-                        get(BOTS + "?bad=synthetic-query"),
-                        get(BOTS + "/synthetic-path"),
-                        post(BOTS).contentType(JSON).content("{malformed"),
-                        patch(BOTS + "/synthetic-path").contentType(JSON).content("{malformed"),
-                        delete(DETAIL))) {
+                List.of(get(BOTS + "?bad=synthetic-query"), get(BOTS + "/synthetic-path"))) {
             var missing = http.perform(request).andReturn();
             problem(missing, 401, "authentication_required");
             assertThat(missing.getResponse().getHeader("WWW-Authenticate"))
                     .isEqualTo("Session realm=\"BotHub\"");
             problem(perform(blocked, request), 403, "access_denied");
         }
+        problem(http.perform(post(BOTS)).andReturn(), 403, "csrf_failed");
+        problem(write(blocked, delete(DETAIL)), 403, "access_denied");
+        problem(perform(owner, get(BOTS + "/unlisted/path")), 403, "access_denied");
 
         var rejected =
                 perform(
@@ -346,8 +343,9 @@ class BotHttpTest {
                                         .contains(
                                                 rejected.getResponse().getHeader("X-Request-ID"),
                                                 "http_request",
-                                                BOTS + "/{botId}",
+                                                "path=\"[unmatched]\"",
                                                 "403",
+                                                "problem=\"csrf_failed\"",
                                                 "durationMs"));
         assertThat(output.getAll())
                 .doesNotContain("synthetic-path", "synthetic-query", "malformed");

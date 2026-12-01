@@ -38,6 +38,8 @@ CRUD requests leave Bottie balances unchanged and make no provider calls. Creati
 
 ## 4. Record significant events
 
+This section records the original slice design. See the [security filter refactor plan](security-filter-refactor-plan.md#3-remove-manual-route-matching-and-simplify-logging) for the current split between HTTP logging and model events.
+
 Reuse `ApiRequestLoggingFilter`, SLF4J structured key-value fields, and the existing console configuration. Use the static model routes and the `/api/v1/models/{modelId}` route template for requests rejected before handler mapping, keeping raw path values out of the logs. Keep the existing `http_request` event for method, route, status, and `durationMs`. Use the existing `requestId` in MDC to correlate it and each model event with the server-generated `X-Request-ID` response header. Preserve correlation if provider work crosses a thread boundary. Both the default text output and the existing Logstash JSON format must include the event fields. [Logging architecture](architecture.md#logging) · [Console formats](../README.md#backend-logs)
 
 Emit one model outcome event for each supported request. Use static messages, a stable `event` name and `outcome`, and a stable `reason` on failure. Include `accountId` when the session resolves to an account and `modelId` when a model row is identified. Emit `model_created`, `model_updated`, and `model_deleted` only after the corresponding transaction commits, using the account event pattern. A valid empty patch is logged as a successful update.

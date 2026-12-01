@@ -9,6 +9,7 @@ Use [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html) in YAML. Add each
 ## Paths and versioning
 
 - Use `/api/v1` as the base path. Use plural nouns in lowercase `kebab-case` for collection segments, with no trailing slash. The generic forms are `/api/v1/{resources}` and `/api/v1/{resources}/{id}`.
+- For new endpoints, share the feature's `*Routes` path constants between controller mappings and Spring Security matchers. Declare the intended access in `SessionSecurity` and document it in OpenAPI. [Conventions for new endpoints](architecture.md#conventions-for-new-endpoints)
 - Use `lowerCamelCase` for JSON properties and query parameters. Use UTF-8 JSON with `application/json` for ordinary request and response bodies. Return a single resource as a JSON object and a paginated collection with the envelope below. A `204` response has no body.
 - Keep backward-compatible additions in `v1`. For example, adding an optional request field or a response field is compatible when existing behavior is preserved and clients ignore unknown response fields. Use a new major path version for breaking changes such as removing a field, changing its type, or adding a required request field.
 
@@ -78,7 +79,8 @@ See [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html) and [RFC 6585]
 
 - Group authentication operations under `/api/v1/auth`. Use `POST /api/v1/auth/login` to sign in and `GET /api/v1/auth/csrf-token` to obtain a CSRF token.
 - Use the [architecture's browser session](architecture.md#authentication-and-authorization). The server issues an opaque session ID in a host-only `Set-Cookie` with `HttpOnly`, `Secure` over HTTPS, and `SameSite=Lax`. The browser sends it in `Cookie`. Require a CSRF token in `X-CSRF-TOKEN` for unsafe browser requests covered by CSRF protection, including sign-in. The API uses JSON errors and the frontend handles sign-in navigation.
-- A protected request with a missing, invalid, or expired session returns `401` with code `authentication_required` and `WWW-Authenticate: Session realm="BotHub"`. `Session` is the BotHub-specific challenge for obtaining a session cookie through sign-in. An authenticated caller denied access gets `403` with code `access_denied` unless the resource's access rules call for `404`. A failed CSRF check returns `403` with code `csrf_failed`. [HTTP authentication and challenge semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-http-authentication)
+- At the authentication check, a missing, invalid, or expired session on a protected request produces `401` with code `authentication_required` and `WWW-Authenticate: Session realm="BotHub"`. `Session` is the BotHub-specific challenge for obtaining a session cookie through sign-in. An authenticated caller denied access gets `403` with code `access_denied` unless the resource's access rules call for `404`. A failed CSRF check returns `403` with code `csrf_failed`. [HTTP authentication and challenge semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-http-authentication)
+- For unsafe endpoints, document `403 csrf_failed` when CSRF protection applies. A missing or invalid CSRF token produces this response before the session, account, or role is checked. [Security filter refactor plan](security-filter-refactor-plan.md#2-refresh-the-account-after-csrf)
 
 ## Writes, concurrency, and retries
 

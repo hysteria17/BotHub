@@ -3,35 +3,62 @@ package dev.bothub.auth.security;
 import dev.bothub.auth.api.ApiProblem;
 import dev.bothub.auth.api.AuthenticationRoutes;
 import dev.bothub.auth.application.AccountAuthentication;
-import dev.bothub.bot.api.BotRequest;
+import dev.bothub.bot.api.BotRoutes;
 import dev.bothub.bot.api.CatalogRoutes;
 import dev.bothub.chat.api.ChatRoutes;
-import dev.bothub.model.api.ModelRequest;
+import dev.bothub.model.api.ModelRoutes;
 import dev.bothub.payment.api.PaymentRoutes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
+import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfException;
-import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
 class SessionSecurity {
+    private static final List<String> PUBLIC_ROUTES =
+            List.of(
+                    AuthenticationRoutes.CSRF_TOKEN,
+                    AuthenticationRoutes.LOGIN,
+                    AuthenticationRoutes.REGISTER,
+                    CatalogRoutes.COLLECTION,
+                    CatalogRoutes.DETAIL);
+    private static final List<String> ADMIN_ROUTES =
+            List.of(ModelRoutes.COLLECTION, ModelRoutes.TEST, ModelRoutes.DETAIL);
+    private static final List<String> ACCOUNT_ROUTES =
+            List.of(
+                    AuthenticationRoutes.CURRENT_ACCOUNT,
+                    AuthenticationRoutes.LOGOUT,
+                    BotRoutes.COLLECTION,
+                    BotRoutes.DETAIL,
+                    ChatRoutes.MODELS,
+                    ChatRoutes.CURRENT,
+                    ChatRoutes.MESSAGES,
+                    PaymentRoutes.CARDS,
+                    PaymentRoutes.CARD,
+                    PaymentRoutes.PACKAGES,
+                    PaymentRoutes.PURCHASES);
+
     @Bean
     Clock accountClock() {
         return Clock.systemUTC();
@@ -60,6 +87,11 @@ class SessionSecurity {
             AccountAuthentication accounts,
             ObjectMapper mapper)
             throws Exception {
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var publicRoutes =
+                new OrRequestMatcher(PUBLIC_ROUTES.stream().map(paths::matcher).toList());
+        var admins = new OrRequestMatcher(ADMIN_ROUTES.stream().map(paths::matcher).toList());
+        var signedIn = new OrRequestMatcher(ACCOUNT_ROUTES.stream().map(paths::matcher).toList());
         return http.securityContext(context -> context.securityContextRepository(securityContexts))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -73,45 +105,39 @@ class SessionSecurity {
                         csrf ->
                                 csrf.csrfTokenRepository(csrfTokens)
                                         .csrfTokenRequestHandler(headerOnlyCsrfHandler()))
-                .addFilterBefore(new ProtectedAccountFilter(accounts, mapper), CsrfFilter.class)
+                .addFilterBefore(
+                        new FreshAccountFilter(accounts, new OrRequestMatcher(admins, signedIn)),
+                        AuthorizationFilter.class)
                 .exceptionHandling(
                         errors ->
                                 errors.authenticationEntryPoint(
-                                                (request, response, cause) ->
-                                                        ModelRequest.recordProblem(
-                                                                        request,
-                                                                        ApiProblem
-                                                                                .AUTHENTICATION_REQUIRED)
-                                                                .write(response, mapper))
+                                                (request, response, cause) -> {
+                                                    boolean serviceFailed =
+                                                            cause
+                                                                    instanceof
+                                                                    InternalAuthenticationServiceException;
+                                                    var problem =
+                                                            serviceFailed
+                                                                    ? ApiProblem.INTERNAL_ERROR
+                                                                    : ApiProblem
+                                                                            .AUTHENTICATION_REQUIRED;
+                                                    problem.write(request, response, mapper);
+                                                })
                                         .accessDeniedHandler(
                                                 (request, response, cause) -> {
-                                                    ApiProblem problem =
+                                                    var problem =
                                                             cause instanceof CsrfException
                                                                     ? ApiProblem.CSRF_FAILED
                                                                     : ApiProblem.ACCESS_DENIED;
-                                                    ModelRequest.recordProblem(request, problem)
-                                                            .write(response, mapper);
+                                                    problem.write(request, response, mapper);
                                                 }))
                 .authorizeHttpRequests(
                         auth ->
-                                auth.requestMatchers(
-                                                AuthenticationRoutes.CSRF_TOKEN,
-                                                AuthenticationRoutes.LOGIN,
-                                                AuthenticationRoutes.REGISTER,
-                                                CatalogRoutes.COLLECTION,
-                                                CatalogRoutes.DETAIL)
+                                auth.requestMatchers(publicRoutes)
                                         .permitAll()
-                                        .requestMatchers(
-                                                AuthenticationRoutes.CURRENT_ACCOUNT,
-                                                AuthenticationRoutes.LOGOUT)
-                                        .authenticated()
-                                        .requestMatchers(
-                                                request ->
-                                                        ModelRequest.route(request) != null
-                                                                || BotRequest.route(request) != null
-                                                                || ChatRoutes.route(request) != null
-                                                                || PaymentRoutes.route(request)
-                                                                        != null)
+                                        .requestMatchers(admins)
+                                        .hasRole("ADMIN")
+                                        .requestMatchers(signedIn)
                                         .authenticated()
                                         .anyRequest()
                                         .denyAll())

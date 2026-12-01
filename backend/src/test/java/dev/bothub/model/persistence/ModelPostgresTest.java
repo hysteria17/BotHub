@@ -132,16 +132,15 @@ class ModelPostgresTest {
     void permitsCaseOnlyRenameAndReusesDeletedNameWithANewId() {
         var created = models.create(1L, settings("Mixed/Name", 1));
         long id = id(created);
-        var renamed =
-                models.update(1L, id, ignored -> {}, current -> rename(current, "mIXED/nAME"));
+        var renamed = models.update(1L, id, current -> rename(current, "mIXED/nAME"));
         assertThat(renamed.name()).isEqualTo("mIXED/nAME");
         assertThat(renamed.id()).isEqualTo(created.id());
-        models.delete(1L, id, ignored -> {});
+        models.delete(1L, id);
         assertThat(repository.findById(id)).isEmpty();
 
         var reused = models.create(1L, settings("MIXED/NAME", 0));
         assertThat(reused.id()).isNotEqualTo(created.id());
-        assertThatThrownBy(() -> models.view(id, ignored -> {}))
+        assertThatThrownBy(() -> models.view(id))
                 .isInstanceOfSatisfying(
                         ModelOperationException.class,
                         error -> assertThat(error.failure()).isEqualTo(Failure.NOT_FOUND));
@@ -170,7 +169,6 @@ class ModelPostgresTest {
                                                 models.update(
                                                         1L,
                                                         first,
-                                                        ignored -> {},
                                                         current ->
                                                                 rename(
                                                                         current,
@@ -181,7 +179,6 @@ class ModelPostgresTest {
                                                 models.update(
                                                         1L,
                                                         second,
-                                                        ignored -> {},
                                                         current ->
                                                                 rename(
                                                                         current,
@@ -205,7 +202,6 @@ class ModelPostgresTest {
                         models.update(
                                 1L,
                                 id,
-                                ignored -> {},
                                 current ->
                                         new ModelSettings(
                                                 current.connection(),
@@ -216,7 +212,6 @@ class ModelPostgresTest {
                         models.update(
                                 1L,
                                 id,
-                                ignored -> {},
                                 current ->
                                         new ModelSettings(
                                                 current.connection(),
@@ -237,11 +232,10 @@ class ModelPostgresTest {
                                                 models.update(
                                                         1L,
                                                         id,
-                                                        ignored -> {},
                                                         current ->
                                                                 rename(current, "patched-race"))),
                         () -> {
-                            models.delete(1L, id, ignored -> {});
+                            models.delete(1L, id);
                             return Optional.<Failure>empty();
                         });
         assertThat(outcomes.getFirst()).isIn(Optional.empty(), Optional.of(Failure.NOT_FOUND));
@@ -254,8 +248,8 @@ class ModelPostgresTest {
         transactions.executeWithoutResult(
                 status -> {
                     models.create(1L, settings("rolled back", 1));
-                    models.update(1L, id, ignored -> {}, current -> rename(current, "transient"));
-                    models.delete(1L, id, ignored -> {});
+                    models.update(1L, id, current -> rename(current, "transient"));
+                    models.delete(1L, id);
                     status.setRollbackOnly();
                 });
         assertThat(output.getAll().lines().filter(line -> line.contains("model_created")))

@@ -1,6 +1,7 @@
 package dev.bothub.auth.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
@@ -18,6 +19,7 @@ public record ApiProblem(
         String detail,
         List<FieldError> errors) {
     private static final String SESSION_CHALLENGE = "Session realm=\"BotHub\"";
+    private static final String CODE_ATTRIBUTE = ApiProblem.class.getName() + ".code";
 
     public static final ApiProblem AUTHENTICATION_REQUIRED =
             problem(
@@ -71,13 +73,23 @@ public record ApiProblem(
                 .body(this);
     }
 
-    public void write(HttpServletResponse response, ObjectMapper mapper) throws IOException {
+    public static String responseCode(HttpServletRequest request) {
+        return (String) request.getAttribute(CODE_ATTRIBUTE);
+    }
+
+    void recordCode(HttpServletRequest request) {
+        request.setAttribute(CODE_ATTRIBUTE, code);
+    }
+
+    public void write(HttpServletRequest request, HttpServletResponse response, ObjectMapper mapper)
+            throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         if (status == 401) {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, SESSION_CHALLENGE);
         }
         mapper.writeValue(response.getOutputStream(), this);
+        recordCode(request);
     }
 
     public record FieldError(String location, String pointer, String code, String message) {

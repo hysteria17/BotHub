@@ -113,13 +113,14 @@ class AuthenticationController {
     }
 
     @GetMapping(AuthenticationRoutes.CURRENT_ACCOUNT)
-    AccountResponse currentAccount(@AuthenticationPrincipal Long userId) {
-        return AccountResponse.from(accounts.currentAccount(userId));
+    AccountResponse currentAccount(@AuthenticationPrincipal Account account) {
+        return AccountResponse.from(account);
     }
 
     @PatchMapping(path = AuthenticationRoutes.CURRENT_ACCOUNT, consumes = MERGE_PATCH_JSON)
     ResponseEntity<?> updateCurrentAccount(
-            @AuthenticationPrincipal Long userId, @RequestBody(required = false) JsonNode body) {
+            @AuthenticationPrincipal Account account,
+            @RequestBody(required = false) JsonNode body) {
         ApiProblem bodyProblem = objectBodyProblem(body);
         if (bodyProblem != null) {
             return bodyProblem.toResponse();
@@ -150,11 +151,12 @@ class AuthenticationController {
         }
         return ResponseEntity.ok(
                 AccountResponse.from(
-                        accounts.updateUsername(userId, Optional.ofNullable(username))));
+                        accounts.updateUsername(account.id(), Optional.ofNullable(username))));
     }
 
     @PostMapping(AuthenticationRoutes.LOGOUT)
-    ResponseEntity<Void> signOut(@AuthenticationPrincipal long userId, HttpServletRequest request) {
+    ResponseEntity<Void> signOut(
+            @AuthenticationPrincipal Account account, HttpServletRequest request) {
         var session = request.getSession(false);
         if (session == null) {
             throw new AuthenticationCredentialsNotFoundException("Sign in to continue.");
@@ -173,7 +175,7 @@ class AuthenticationController {
                         .secure(request.isSecure())
                         .sameSite("Lax")
                         .build();
-        events.signedOut(userId);
+        events.signedOut(account.id());
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie.toString()).build();
     }
 

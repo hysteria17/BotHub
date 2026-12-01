@@ -1,6 +1,8 @@
 package dev.bothub.model.api;
 
+import dev.bothub.auth.application.Account;
 import dev.bothub.model.application.ModelConnectionTest;
+import dev.bothub.model.application.ModelEvents;
 import dev.bothub.model.application.ModelManagement;
 import dev.bothub.model.domain.ModelDetails;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,6 +10,7 @@ import java.net.URI;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -27,46 +30,52 @@ class ModelController {
         this.connectionTest = connectionTest;
     }
 
-    @GetMapping(ModelRequest.COLLECTION)
-    ModelManagement.Page list(HttpServletRequest request) {
-        return models.list(ModelQuery.parse(request.getParameterMap()));
+    @GetMapping(ModelRoutes.COLLECTION)
+    ModelManagement.Page list(
+            @AuthenticationPrincipal Account account, HttpServletRequest request) {
+        var page = models.list(ModelQuery.parse(request.getParameterMap()));
+        ModelEvents.success("model_listed", account.id(), null);
+        return page;
     }
 
-    @GetMapping(ModelRequest.DETAIL)
-    ModelDetails view(@PathVariable String modelId, HttpServletRequest request) {
-        return models.view(ModelQuery.id(modelId), ModelRequest.from(request)::identify);
+    @GetMapping(ModelRoutes.DETAIL)
+    ModelDetails view(@PathVariable String modelId, @AuthenticationPrincipal Account account) {
+        long id = ModelQuery.id(modelId);
+        var model = models.view(id);
+        ModelEvents.success("model_viewed", account.id(), id);
+        return model;
     }
 
-    @PostMapping(path = ModelRequest.COLLECTION, consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<ModelDetails> create(@RequestBody JsonNode body, HttpServletRequest request) {
-        var model =
-                models.create(
-                        ModelRequest.from(request).accountId(), ModelInput.settings(body, null));
-        return ResponseEntity.created(URI.create(ModelRequest.COLLECTION + "/" + model.id()))
+    @PostMapping(path = ModelRoutes.COLLECTION, consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<ModelDetails> create(
+            @RequestBody JsonNode body, @AuthenticationPrincipal Account account) {
+        var model = models.create(account.id(), ModelInput.settings(body, null));
+        return ResponseEntity.created(URI.create(ModelRoutes.COLLECTION + "/" + model.id()))
                 .body(model);
     }
 
-    @PatchMapping(path = ModelRequest.DETAIL, consumes = "application/merge-patch+json")
+    @PatchMapping(path = ModelRoutes.DETAIL, consumes = "application/merge-patch+json")
     ModelDetails update(
-            @PathVariable String modelId, @RequestBody JsonNode body, HttpServletRequest request) {
-        var modelRequest = ModelRequest.from(request);
+            @PathVariable String modelId,
+            @RequestBody JsonNode body,
+            @AuthenticationPrincipal Account account) {
         return models.update(
-                modelRequest.accountId(),
+                account.id(),
                 ModelQuery.id(modelId),
-                modelRequest::identify,
                 current -> ModelInput.settings(body, current));
     }
 
-    @DeleteMapping(ModelRequest.DETAIL)
-    ResponseEntity<Void> delete(@PathVariable String modelId, HttpServletRequest request) {
-        var modelRequest = ModelRequest.from(request);
-        models.delete(modelRequest.accountId(), ModelQuery.id(modelId), modelRequest::identify);
+    @DeleteMapping(ModelRoutes.DETAIL)
+    ResponseEntity<Void> delete(
+            @PathVariable String modelId, @AuthenticationPrincipal Account account) {
+        models.delete(account.id(), ModelQuery.id(modelId));
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping(path = ModelRequest.TEST, consumes = MediaType.APPLICATION_JSON_VALUE)
-    Map<String, Boolean> testConnection(@RequestBody JsonNode body) {
-        connectionTest.test(ModelInput.connection(body));
+    @PostMapping(path = ModelRoutes.TEST, consumes = MediaType.APPLICATION_JSON_VALUE)
+    Map<String, Boolean> testConnection(
+            @RequestBody JsonNode body, @AuthenticationPrincipal Account account) {
+        connectionTest.test(account.id(), ModelInput.connection(body));
         return Map.of("connected", true);
     }
 }
