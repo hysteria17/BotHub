@@ -301,7 +301,12 @@ export function ModelForm({
           <button type="submit" disabled={pending !== null}>
             {pending === "save" ? "Saving…" : "Save model"}
           </button>
-          <button type="button" disabled={pending !== null} onClick={onCancel}>
+          <button
+            className="action-secondary"
+            type="button"
+            disabled={pending !== null}
+            onClick={onCancel}
+          >
             Cancel
           </button>
         </div>

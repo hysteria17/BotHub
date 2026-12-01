@@ -189,7 +189,12 @@ export function CardEditor({
           </button>
         </form>
       )}
-      <button type="button" disabled={saving} onClick={onClose}>
+      <button
+        className="action-secondary"
+        type="button"
+        disabled={saving}
+        onClick={onClose}
+      >
         Cancel card form
       </button>
     </section>

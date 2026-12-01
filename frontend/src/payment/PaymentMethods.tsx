@@ -184,7 +184,7 @@ export function PaymentMethods({
                   </button>
                   <button
                     type="button"
-                    className="payment-secondary"
+                    className="action-danger"
                     disabled={!!editor || !!deleting}
                     aria-label={`Delete ${card.displayName}`}
                     onClick={() => {
@@ -230,6 +230,7 @@ export function PaymentMethods({
             </p>
             <div className="payment-actions">
               <button
+                className="action-danger"
                 type="button"
                 disabled={deletePending}
                 onClick={confirmDelete}

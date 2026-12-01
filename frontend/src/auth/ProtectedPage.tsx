@@ -184,25 +184,15 @@ function SignedInContent({
 
   return (
     <>
-      <p>Signed in as {account.username}.</p>
+      {!showBots && <p>Signed in as {account.username}.</p>}
       {showBots ? (
-        <>
-          {account.isAdmin && (
-            <p>
-              {allBots ? (
-                <a href="/bots">My Bots</a>
-              ) : (
-                <a href="/bots?view=all">All bots</a>
-              )}
-            </p>
-          )}
-          <BotManagement
-            key={String(allBots)}
-            allBots={allBots}
-            onDenied={onDenied}
-            onSessionEnded={onSessionEnded}
-          />
-        </>
+        <BotManagement
+          key={String(allBots)}
+          allBots={allBots}
+          canBrowseAll={account.isAdmin}
+          onDenied={onDenied}
+          onSessionEnded={onSessionEnded}
+        />
       ) : adminOnly ? (
         <ModelManagement onDenied={onDenied} onSessionEnded={onSessionEnded} />
       ) : (

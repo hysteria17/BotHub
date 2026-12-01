@@ -202,7 +202,12 @@ export function BotForm({
         <button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save bot"}
         </button>
-        <button type="button" disabled={pending} onClick={onCancel}>
+        <button
+          className="action-secondary"
+          type="button"
+          disabled={pending}
+          onClick={onCancel}
+        >
           Cancel
         </button>
       </div>

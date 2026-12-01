@@ -25,10 +25,12 @@ function notFound(error: unknown) {
 
 export function BotManagement({
   allBots = false,
+  canBrowseAll = false,
   onDenied,
   onSessionEnded,
 }: {
   allBots?: boolean;
+  canBrowseAll?: boolean;
   onDenied: () => void;
   onSessionEnded: () => void;
 }) {
@@ -165,9 +167,28 @@ export function BotManagement({
       {notice && <p role="status">{notice}</p>}
       {selection.kind === "list" && (
         <>
-          <button type="button" onClick={() => show({ kind: "create" })}>
-            Create bot
-          </button>
+          <div className="bot-toolbar">
+            {canBrowseAll && (
+              <nav className="bot-scope" aria-label="Bot ownership">
+                <a href="/bots" aria-current={!allBots ? "page" : undefined}>
+                  My Bots
+                </a>
+                <a
+                  href="/bots?view=all"
+                  aria-current={allBots ? "page" : undefined}
+                >
+                  All bots
+                </a>
+              </nav>
+            )}
+            <button
+              className="create-bot"
+              type="button"
+              onClick={() => show({ kind: "create" })}
+            >
+              Create bot
+            </button>
+          </div>
           {list === "loading" && <p role="status">Loading bots…</p>}
           {list === "failed" && (
             <>
@@ -192,7 +213,12 @@ export function BotManagement({
                       >
                         {bot.name}
                       </button>
-                      <span>{publicationStatus(bot.published)}</span>
+                      <span
+                        className="bot-status"
+                        data-published={bot.published}
+                      >
+                        {publicationStatus(bot.published)}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -224,6 +250,7 @@ export function BotManagement({
         selection.kind !== "create" &&
         selection.kind !== "edit" && (
           <button
+            className="action-secondary"
             type="button"
             disabled={pending}
             onClick={() => show({ kind: "list" })}
@@ -271,6 +298,7 @@ export function BotManagement({
                 aria-labelledby="bot-delete-description"
               >
                 <button
+                  className="action-danger"
                   type="button"
                   disabled={pending}
                   onClick={() => remove(selection.bot)}
@@ -278,6 +306,7 @@ export function BotManagement({
                   {pending ? "Deleting…" : "Permanently delete"}
                 </button>
                 <button
+                  className="action-secondary"
                   type="button"
                   disabled={pending}
                   onClick={() => show({ kind: "view", bot: selection.bot })}
@@ -295,6 +324,7 @@ export function BotManagement({
                 Edit bot
               </button>
               <button
+                className="action-danger"
                 type="button"
                 onClick={() =>
                   show({ kind: "confirm-delete", bot: selection.bot })

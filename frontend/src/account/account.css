@@ -9,13 +9,13 @@
 .account-tabs {
   padding-bottom: 0.75rem;
   margin-bottom: 1rem;
-  border-bottom: 1px solid #dce1e8;
+  border-bottom: 1px solid var(--line);
 }
 
 .account-tabs [aria-selected="false"],
 .payment-actions .payment-secondary {
-  color: #244d87;
-  background: #edf2f8;
+  color: var(--accent);
+  background: var(--wash);
 }
 
 .payment-card-list {
@@ -27,7 +27,7 @@
 .payment-confirmation {
   padding: 0.75rem;
   margin-bottom: 0.75rem;
-  border: 1px solid #dce1e8;
+  border: 1px solid var(--line);
   border-radius: 0.375rem;
 }
 
@@ -41,7 +41,7 @@
 
 .payment-section + .payment-section {
   margin-top: 1.75rem;
-  border-top: 1px solid #dce1e8;
+  border-top: 1px solid var(--line);
 }
 
 .payment-section select {

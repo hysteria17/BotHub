@@ -6,7 +6,7 @@ export function BotDetail({ botId }: { botId: string }) {
   const { result, retry } = useCatalogRequest<CatalogBot>(detailPath(botId));
 
   return (
-    <section className="auth-panel catalog">
+    <section className="auth-panel catalog bot-detail">
       <a href="/">Back to catalog</a>
       {result.kind === "loading" && <p role="status">Loading bot…</p>}
       {result.kind === "unavailable" && <h2>This bot is unavailable.</h2>}
@@ -23,7 +23,9 @@ export function BotDetail({ botId }: { botId: string }) {
           <h2>{result.data.name}</h2>
           <p>By {result.data.author}</p>
           <p className="catalog-description">{result.data.description}</p>
-          <a href={chatPath(result.data.id)}>Start chat</a>
+          <a className="primary-link" href={chatPath(result.data.id)}>
+            Start chat
+          </a>
         </>
       )}
     </section>

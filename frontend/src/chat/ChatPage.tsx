@@ -218,7 +218,7 @@ function Chat({
             ) : (
               <ol>
                 {state.data.messages.map((message) => (
-                  <li key={message.id}>
+                  <li key={message.id} data-role={message.role}>
                     <strong>
                       {message.role === "user"
                         ? "You"

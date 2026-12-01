@@ -263,7 +263,12 @@ export function ModelManagement({
       {selected.kind !== "list" &&
         selected.kind !== "create" &&
         selected.kind !== "edit" && (
-          <button type="button" disabled={deleting} onClick={backToList}>
+          <button
+            className="action-secondary"
+            type="button"
+            disabled={deleting}
+            onClick={backToList}
+          >
             Back to models
           </button>
         )}
@@ -309,6 +314,7 @@ export function ModelManagement({
                 aria-labelledby="model-delete-description"
               >
                 <button
+                  className="action-danger"
                   type="button"
                   disabled={deleting}
                   onClick={() => void remove(selected.model)}
@@ -338,7 +344,11 @@ export function ModelManagement({
               >
                 Edit model
               </button>
-              <button type="button" onClick={() => setConfirming(true)}>
+              <button
+                className="action-danger"
+                type="button"
+                onClick={() => setConfirming(true)}
+              >
                 Delete model
               </button>
             </div>

@@ -43,14 +43,32 @@ export function AppHeader({
         </nav>
       )}
       {session.kind === "allowed" && (
-        <nav aria-label="Account">
-          <a href="/account">Account</a>
-          <a href="/bots">My Bots</a>
-          {session.account.isAdmin && <a href="/admin">Administration</a>}
-          <button type="button" disabled={pending} onClick={handleSignOut}>
-            {pending ? "Signing out…" : "Sign out"}
+        <div className="account-navigation">
+          <button
+            type="button"
+            className="account-trigger"
+            popoverTarget="account-navigation"
+            aria-label={`Account menu for ${session.account.username}`}
+          >
+            <span className="account-avatar" aria-hidden="true">
+              {Array.from(session.account.username)[0]}
+            </span>
+            <span className="account-name">{session.account.username}</span>
           </button>
-        </nav>
+          <nav
+            id="account-navigation"
+            className="account-dropdown"
+            aria-label="Account"
+            popover="auto"
+          >
+            <a href="/account">Account</a>
+            <a href="/bots">My Bots</a>
+            {session.account.isAdmin && <a href="/admin">Administration</a>}
+            <button type="button" disabled={pending} onClick={handleSignOut}>
+              {pending ? "Signing out…" : "Sign out"}
+            </button>
+          </nav>
+        </div>
       )}
       {session.kind === "unavailable" && (
         <div className="app-header-feedback">

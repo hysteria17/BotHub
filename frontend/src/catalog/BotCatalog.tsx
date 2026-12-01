@@ -1,3 +1,4 @@
+import workshopBot from "./assets/workshop-bot.png";
 import { useEffect, useState } from "react";
 import {
   catalogQuery,
@@ -30,6 +31,7 @@ function SearchForm({
         <input
           id="catalog-search"
           type="search"
+          placeholder="Search by name or description"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
@@ -71,8 +73,16 @@ export function BotCatalog({ search }: { search: string }) {
   }
 
   return (
-    <section className="auth-panel catalog">
-      <h2>Bot catalog</h2>
+    <section className="auth-panel catalog catalog-home">
+      <header className="catalog-hero">
+        <div className="catalog-intro">
+          <h2>Bot catalog</h2>
+          <p>Explore published bots and choose one to start a conversation.</p>
+        </div>
+        <div className="catalog-art" aria-hidden="true">
+          <img src={workshopBot} width="92" height="70" alt="" />
+        </div>
+      </header>
       <SearchForm
         key={query.q}
         query={query.q}
@@ -92,7 +102,7 @@ export function BotCatalog({ search }: { search: string }) {
       {result.kind === "loaded" && (
         <>
           {result.data.items.length === 0 ? (
-            <p>
+            <p className="catalog-empty" role="status">
               {result.data.page > 0
                 ? "There are no bots on this page."
                 : query.q
@@ -103,6 +113,9 @@ export function BotCatalog({ search }: { search: string }) {
             <ul className="catalog-cards">
               {result.data.items.map((bot) => (
                 <li key={bot.id}>
+                  <span className="bot-monogram" aria-hidden="true">
+                    {Array.from(bot.name.trim())[0]}
+                  </span>
                   <h3>
                     <a href={detailPath(bot.id)}>{bot.name}</a>
                   </h3>

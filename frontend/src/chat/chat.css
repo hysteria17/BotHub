@@ -15,7 +15,7 @@
 
 .chat-history li {
   padding: 0.75rem 1rem;
-  border: 1px solid #dce1e8;
+  border: 1px solid var(--line);
   border-radius: 0.5rem;
   overflow-wrap: anywhere;
 }
@@ -44,4 +44,29 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.625rem;
+}
+
+.chat-history {
+  padding: 1rem;
+  background: #f6f4f8;
+  border-radius: 1rem;
+}
+.chat-history ol {
+  margin: 0;
+}
+.chat-history li {
+  width: fit-content;
+  max-width: min(90%, 64ch);
+  background: var(--paper);
+  border-radius: 1rem 1rem 1rem 0.25rem;
+}
+.chat-history li[data-role="user"] {
+  justify-self: end;
+  background: #e8def6;
+  border-color: #d5c6e7;
+  border-radius: 1rem 1rem 0.25rem 1rem;
+}
+.chat-history strong {
+  color: var(--accent);
+  font-size: 0.88rem;
 }

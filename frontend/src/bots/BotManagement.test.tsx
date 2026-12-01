@@ -187,12 +187,6 @@ it.each([
       const component = signedIn.type as (props: unknown) => ReactNode;
       return component(signedIn.props);
     }).render();
-    const switchLink = elements(rendered).find(({ type }) => type === "a");
-    if (link) {
-      expect(renderToStaticMarkup(switchLink)).toContain(link);
-    } else {
-      expect(switchLink).toBeUndefined();
-    }
     const management = elements(rendered).find(
       ({ type }) => type === BotManagement,
     )!;
@@ -201,7 +195,16 @@ it.each([
         management.props as unknown as Parameters<typeof BotManagement>[0],
       ),
     );
-    view.render();
+    const toolbar = renderToStaticMarkup(view.render());
+    if (isAdmin) {
+      expect(toolbar).toContain('aria-label="Bot ownership"');
+      expect(toolbar).toContain(link);
+      expect(toolbar).toContain(
+        `href="${search ? "/bots?view=all" : "/bots"}" aria-current="page"`,
+      );
+    } else {
+      expect(toolbar).not.toContain('aria-label="Bot ownership"');
+    }
     await settle();
     expect(text(view.render())).toContain(bot.name);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([

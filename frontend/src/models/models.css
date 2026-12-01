@@ -46,7 +46,7 @@
   align-items: start;
   gap: 0.75rem 1rem;
   padding: 0.75rem;
-  border: 1px solid #dce1e8;
+  border: 1px solid var(--line);
   border-radius: 0.5rem;
 }
 
@@ -54,7 +54,7 @@
   max-width: 100%;
   padding: 0;
   background: transparent;
-  color: #244d87;
+  color: var(--accent);
   text-align: start;
   text-decoration: underline;
   overflow-wrap: anywhere;
