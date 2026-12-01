@@ -18,13 +18,14 @@ import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
 import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.chat.application.ChatTransactions;
+import dev.bothub.http.CollectionQuery;
 import dev.bothub.model.application.ModelEvents;
 import dev.bothub.model.application.ModelOperationException;
 import dev.bothub.model.application.ModelOperationException.Failure;
 import dev.bothub.model.application.ModelProvider;
 import dev.bothub.model.application.ModelProvider.Message;
-import dev.bothub.model.domain.ModelPageQuery;
 import dev.bothub.model.domain.ModelSettings.Connection;
+import dev.bothub.model.domain.ModelSortField;
 import dev.bothub.model.persistence.Model;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
@@ -120,7 +121,7 @@ class ModelHttpTest {
         when(repository.findPage(any()))
                 .thenAnswer(
                         invocation -> {
-                            ModelPageQuery query = invocation.getArgument(0);
+                            CollectionQuery<ModelSortField> query = invocation.getArgument(0);
                             return stored.values().stream()
                                     .skip(query.offset())
                                     .limit(query.pageSize() + 1L)
@@ -323,12 +324,12 @@ class ModelHttpTest {
         assertThat(beyond.get("hasNext").asBoolean()).isFalse();
         verify(repository)
                 .findPage(
-                        new ModelPageQuery(
+                        new CollectionQuery<>(
                                 Integer.MAX_VALUE,
                                 100,
                                 List.of(
-                                        new ModelPageQuery.Order(ModelPageQuery.Field.NAME, true),
-                                        new ModelPageQuery.Order(ModelPageQuery.Field.ID, false))));
+                                        new CollectionQuery.Order<>(ModelSortField.NAME, true),
+                                        new CollectionQuery.Order<>(ModelSortField.ID, false))));
         assertProblem(
                 write(post(MODELS).content("{\"name\":\"sample\"}")),
                 415,

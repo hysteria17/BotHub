@@ -232,6 +232,27 @@ class AuthenticationHttpTest {
     }
 
     @Test
+    void signsInAtTheBalanceCapWhenARewardIsDue() throws Exception {
+        var full = spy(new User(EMAIL, "full", passwords.encode(PASSWORD), Instant.EPOCH));
+        doReturn(41L).when(full).getId();
+        assertThat(full.tryCreditBotties(Integer.MAX_VALUE - full.getBottiesBalance())).isTrue();
+        when(users.lockByLoginEmail(EMAIL)).thenReturn(Optional.of(full));
+        when(users.findById(41L)).thenReturn(Optional.of(full));
+
+        var token = get(TOKEN, null);
+        var login =
+                post(
+                        session(token),
+                        json(token).get("token").asString(),
+                        "application/json",
+                        LOGIN_BODY);
+        assertThat(login.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json(get(ACCOUNT, session(login))).get("bottiesBalance").asInt())
+                .isEqualTo(Integer.MAX_VALUE);
+        assertThat(full.getLastDailyRewardAt()).isEqualTo(Instant.EPOCH);
+    }
+
+    @Test
     void readsTheCurrentAccountAndRejectsBlockedOrMissingAccounts() throws Exception {
         MvcResult provisional = get(TOKEN, null);
         MockHttpSession session =

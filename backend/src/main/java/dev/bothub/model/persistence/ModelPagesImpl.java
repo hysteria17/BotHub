@@ -1,6 +1,7 @@
 package dev.bothub.model.persistence;
 
-import dev.bothub.model.domain.ModelPageQuery;
+import dev.bothub.http.CollectionQuery;
+import dev.bothub.model.domain.ModelSortField;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -14,7 +15,7 @@ class ModelPagesImpl implements ModelPages {
     }
 
     @Override
-    public List<Model> findPage(ModelPageQuery query) {
+    public List<Model> findPage(CollectionQuery<ModelSortField> query) {
         String order =
                 query.order().stream()
                         .map(

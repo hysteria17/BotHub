@@ -55,7 +55,8 @@ class ChatController {
     }
 
     private static long id(String value) {
-        return CollectionQuery.positiveId(value, () -> new InvalidInput(ChatErrors.INVALID_BOT_ID));
+        return CollectionQuery.positiveId(value)
+                .orElseThrow(() -> new InvalidInput(ChatErrors.INVALID_BOT_ID));
     }
 
     private static CollectionQuery<String> page(HttpServletRequest request) {

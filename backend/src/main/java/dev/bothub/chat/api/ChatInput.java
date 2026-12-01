@@ -48,16 +48,15 @@ record ChatInput(String content, Long modelId) {
         if (body.has("modelId")) {
             String model = text(body.get("modelId"), "/modelId", errors);
             if (model != null) {
-                var issue =
-                        new FieldError(
-                                "/modelId", "invalid_value", "Use a positive decimal model ID.");
-                try {
-                    modelId =
-                            CollectionQuery.positiveId(
-                                    model,
-                                    () -> new InvalidInput(ApiProblem.validation(List.of(issue))));
-                } catch (InvalidInput error) {
-                    errors.add(issue);
+                var parsed = CollectionQuery.positiveId(model);
+                if (parsed.isPresent()) {
+                    modelId = parsed.getAsLong();
+                } else {
+                    errors.add(
+                            new FieldError(
+                                    "/modelId",
+                                    "invalid_value",
+                                    "Use a positive decimal model ID."));
                 }
             }
         }

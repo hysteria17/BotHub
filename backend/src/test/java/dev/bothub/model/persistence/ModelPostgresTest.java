@@ -7,15 +7,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import dev.bothub.http.CollectionQuery;
+import dev.bothub.http.CollectionQuery.Order;
 import dev.bothub.model.application.ModelManagement;
 import dev.bothub.model.application.ModelOperationException;
 import dev.bothub.model.application.ModelOperationException.Failure;
 import dev.bothub.model.domain.ModelDetails;
-import dev.bothub.model.domain.ModelPageQuery;
-import dev.bothub.model.domain.ModelPageQuery.Field;
-import dev.bothub.model.domain.ModelPageQuery.Order;
 import dev.bothub.model.domain.ModelSettings;
 import dev.bothub.model.domain.ModelSettings.Connection;
+import dev.bothub.model.domain.ModelSortField;
 import dev.bothub.observability.ApiRequestLoggingFilter;
 import java.net.URI;
 import java.sql.DriverManager;
@@ -110,16 +110,16 @@ class ModelPostgresTest {
 
         var order =
                 List.of(
-                        new Order(Field.REQUEST_COST, true),
-                        new Order(Field.NAME, false),
-                        new Order(Field.ID, false));
-        var first = models.list(new ModelPageQuery(0, 2, order));
+                        new Order<>(ModelSortField.REQUEST_COST, true),
+                        new Order<>(ModelSortField.NAME, false),
+                        new Order<>(ModelSortField.ID, false));
+        var first = models.list(new CollectionQuery<>(0, 2, order));
         assertThat(first.items()).containsExactly(beta, firstAlpha);
         assertThat(first.hasNext()).isTrue();
-        var second = models.list(new ModelPageQuery(1, 2, order));
+        var second = models.list(new CollectionQuery<>(1, 2, order));
         assertThat(second.items()).containsExactly(zulu);
         assertThat(second.hasNext()).isFalse();
-        var beyond = models.list(new ModelPageQuery(Integer.MAX_VALUE, 100, order));
+        var beyond = models.list(new CollectionQuery<>(Integer.MAX_VALUE, 100, order));
         assertThat(beyond.items()).isEmpty();
         assertThat(beyond.page()).isEqualTo(Integer.MAX_VALUE);
         assertThat(beyond.hasNext()).isFalse();

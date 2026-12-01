@@ -336,8 +336,10 @@ class PaymentPostgresTest {
         assertThat(balance(session(owner))).isEqualTo(150);
         jdbc.update(
                 "UPDATE " + SCHEMA + ".users SET botties_balance=? WHERE id=?",
-                Integer.MAX_VALUE,
+                Integer.MAX_VALUE - 200,
                 owner);
+        assertThat(purchase(owner, "botties-200", card).bottiesBalance())
+                .isEqualTo(Integer.MAX_VALUE);
         assertThat(
                         json(buy(session(owner), "botties-200", Long.toString(card)), 409)
                                 .get("code")

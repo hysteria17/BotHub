@@ -16,10 +16,10 @@ import dev.bothub.bot.application.BotManagement;
 import dev.bothub.bot.application.BotOperationException;
 import dev.bothub.bot.application.BotOperationException.Failure;
 import dev.bothub.bot.domain.BotDetails;
-import dev.bothub.bot.domain.BotPageQuery;
-import dev.bothub.bot.domain.BotPageQuery.Field;
-import dev.bothub.bot.domain.BotPageQuery.Order;
 import dev.bothub.bot.domain.BotSettings;
+import dev.bothub.bot.domain.BotSortField;
+import dev.bothub.http.CollectionQuery;
+import dev.bothub.http.CollectionQuery.Order;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -57,14 +57,16 @@ import org.springframework.transaction.support.TransactionTemplate;
             "BOTHUB_BOOTSTRAP_ADMIN_PASSWORD=synthetic bot administrator password"
         })
 class BotPostgresTest {
-    private static final List<Order> ID_ORDER = List.of(new Order(Field.ID, false));
-    private static final BotPageQuery DEFAULT_PAGE = new BotPageQuery(0, 25, ID_ORDER);
+    private static final List<Order<BotSortField>> ID_ORDER =
+            List.of(new Order<>(BotSortField.ID, false));
+    private static final CollectionQuery<BotSortField> DEFAULT_PAGE =
+            new CollectionQuery<>(0, 25, ID_ORDER);
     private static final String JDBC_URL = System.getenv("BOTHUB_TEST_JDBC_URL");
     private static final String DATABASE_USER = System.getenv("BOTHUB_TEST_POSTGRES_USER");
     private static final String DATABASE_PASSWORD = System.getenv("BOTHUB_TEST_POSTGRES_PASSWORD");
     private static final String SCHEMA = "slice4_" + UUID.randomUUID().toString().replace("-", "");
-    private static final List<Order> NAME_ORDER =
-            List.of(new Order(Field.NAME, false), new Order(Field.ID, false));
+    private static final List<Order<BotSortField>> NAME_ORDER =
+            List.of(new Order<>(BotSortField.NAME, false), new Order<>(BotSortField.ID, false));
 
     @Autowired private BotManagement bots;
     @Autowired private BotCatalog catalog;
@@ -112,19 +114,19 @@ class BotPostgresTest {
         insertCatalogBot(9007199254740994L, "zulu STUDY", "Literal %_!\\ match", true);
         insertCatalogBot(10000000000000000L, "alpha", "A different study example", true);
         insertCatalogBot(10000000000000001L, "Beta Study", "Nearly %X!\\ matches", true);
-        var first = catalog.list(new BotPageQuery(0, 2, ID_ORDER), "sTuDy");
+        var first = catalog.list(new CollectionQuery<>(0, 2, ID_ORDER), "sTuDy");
         assertThat(first.items())
                 .extracting("id")
                 .containsExactly("9007199254740994", "10000000000000000");
         assertThat(first.hasNext()).isTrue();
-        var second = catalog.list(new BotPageQuery(1, 2, ID_ORDER), "sTuDy");
+        var second = catalog.list(new CollectionQuery<>(1, 2, ID_ORDER), "sTuDy");
         assertThat(second.items()).extracting("id").containsExactly("10000000000000001");
         assertThat(second.hasNext()).isFalse();
-        assertThat(catalog.list(new BotPageQuery(0, 3, NAME_ORDER), "").items())
+        assertThat(catalog.list(new CollectionQuery<>(0, 3, NAME_ORDER), "").items())
                 .extracting("name")
                 .containsExactly("alpha", "Beta Study", "zulu STUDY");
         for (String literal : List.of("%_", "!", "\\", "%_!\\")) {
-            var matches = catalog.list(new BotPageQuery(0, 3, ID_ORDER), literal).items();
+            var matches = catalog.list(new CollectionQuery<>(0, 3, ID_ORDER), literal).items();
             if (literal.equals("!") || literal.equals("\\")) {
                 assertThat(matches)
                         .extracting("id")
@@ -133,7 +135,7 @@ class BotPostgresTest {
                 assertThat(matches).extracting("id").containsExactly("9007199254740994");
             }
         }
-        var beyond = catalog.list(new BotPageQuery(Integer.MAX_VALUE, 100, ID_ORDER), "study");
+        var beyond = catalog.list(new CollectionQuery<>(Integer.MAX_VALUE, 100, ID_ORDER), "study");
         assertThat(beyond.items()).isEmpty();
         assertThat(beyond.page()).isEqualTo(Integer.MAX_VALUE);
         assertThat(beyond.pageSize()).isEqualTo(100);
@@ -311,20 +313,21 @@ class BotPostgresTest {
                         BotOperationException.class,
                         error -> assertThat(error.failure()).isEqualTo(Failure.NOT_FOUND));
 
-        var first = bots.list(owner, new BotPageQuery(0, 1, NAME_ORDER), false);
+        var first = bots.list(owner, new CollectionQuery<>(0, 1, NAME_ORDER), false);
         assertThat(first.items()).extracting("id").containsExactly(alpha.id());
         assertThat(first.hasNext()).isTrue();
-        var second = bots.list(owner, new BotPageQuery(1, 1, NAME_ORDER), false);
+        var second = bots.list(owner, new CollectionQuery<>(1, 1, NAME_ORDER), false);
         assertThat(second.items()).extracting("id").containsExactly(zulu.id());
         assertThat(second.hasNext()).isFalse();
-        assertThat(bots.list(administrator, new BotPageQuery(0, 2, NAME_ORDER), false).items())
+        assertThat(bots.list(administrator, new CollectionQuery<>(0, 2, NAME_ORDER), false).items())
                 .extracting("id")
                 .containsExactly(alpha.id(), beta.id());
         var adminBot = bots.create(administrator, settings("Gamma"));
-        var adminFirst = bots.list(administrator, new BotPageQuery(0, 1, NAME_ORDER), true);
+        var adminFirst = bots.list(administrator, new CollectionQuery<>(0, 1, NAME_ORDER), true);
         assertThat(adminFirst.items()).extracting("id").containsExactly(adminBot.id());
         assertThat(adminFirst.hasNext()).isFalse();
-        var beyond = bots.list(owner, new BotPageQuery(Integer.MAX_VALUE, 100, NAME_ORDER), false);
+        var beyond =
+                bots.list(owner, new CollectionQuery<>(Integer.MAX_VALUE, 100, NAME_ORDER), false);
         assertThat(beyond.items()).isEmpty();
         assertThat(beyond.page()).isEqualTo(Integer.MAX_VALUE);
         assertThat(beyond.hasNext()).isFalse();

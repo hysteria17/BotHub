@@ -46,18 +46,15 @@ final class PaymentInput {
         String cardId = text(body.get("paymentCardId"), "/paymentCardId", errors);
         long id = 0;
         if (cardId != null) {
-            var issue =
-                    new FieldError(
-                            "/paymentCardId",
-                            "invalid_value",
-                            "Use a positive decimal payment card ID.");
-            try {
-                id =
-                        CollectionQuery.positiveId(
-                                cardId,
-                                () -> new InvalidInput(ApiProblem.validation(List.of(issue))));
-            } catch (InvalidInput error) {
-                errors.add(issue);
+            var parsed = CollectionQuery.positiveId(cardId);
+            if (parsed.isPresent()) {
+                id = parsed.getAsLong();
+            } else {
+                errors.add(
+                        new FieldError(
+                                "/paymentCardId",
+                                "invalid_value",
+                                "Use a positive decimal payment card ID."));
             }
         }
         requireValid(errors);

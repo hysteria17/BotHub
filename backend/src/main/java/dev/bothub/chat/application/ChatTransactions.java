@@ -59,7 +59,7 @@ public class ChatTransactions {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ChatView.History history(long userId, long botId, CollectionQuery<?> query) {
-        if (bots.findPublished(botId).isEmpty()) {
+        if (!bots.existsByIdAndPublishedTrue(botId)) {
             throw new ChatFailure(Reason.BOT_NOT_FOUND);
         }
         var conversation = conversations.findByUserIdAndBotId(userId, botId).orElse(null);

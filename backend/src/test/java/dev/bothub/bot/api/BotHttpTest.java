@@ -21,14 +21,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import dev.bothub.auth.persistence.User;
 import dev.bothub.auth.persistence.UserRepository;
-import dev.bothub.bot.domain.BotPageQuery;
-import dev.bothub.bot.domain.BotPageQuery.Field;
-import dev.bothub.bot.domain.BotPageQuery.Order;
+import dev.bothub.bot.domain.BotSortField;
 import dev.bothub.bot.domain.BotSummary;
 import dev.bothub.bot.domain.CatalogBot;
 import dev.bothub.bot.persistence.Bot;
 import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.chat.application.ChatTransactions;
+import dev.bothub.http.CollectionQuery;
+import dev.bothub.http.CollectionQuery.Order;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
 import dev.bothub.payment.persistence.PaymentCardRepository;
@@ -113,7 +113,7 @@ class BotHttpTest {
 
     @Test
     void anonymousCatalogDefaultsShareTheCacheAndHaveFreshResponseHeaders() throws Exception {
-        var query = new BotPageQuery(0, 25, List.of(new Order(Field.ID, false)));
+        var query = new CollectionQuery<>(0, 25, List.of(new Order<>(BotSortField.ID, false)));
         when(bots.findCatalogPage(query, ""))
                 .thenReturn(
                         List.of(new CatalogBot.Card("9007199254740994", "Study Bot", "Public")));
@@ -152,8 +152,12 @@ class BotHttpTest {
     void anonymousSearchReturnsAnEmptyPageWithEffectiveMetadata(CapturedOutput output)
             throws Exception {
         var query =
-                new BotPageQuery(
-                        3, 9, List.of(new Order(Field.NAME, true), new Order(Field.ID, false)));
+                new CollectionQuery<>(
+                        3,
+                        9,
+                        List.of(
+                                new Order<>(BotSortField.NAME, true),
+                                new Order<>(BotSortField.ID, false)));
         when(bots.findCatalogPage(query, "synthetic search")).thenReturn(List.of());
         var result =
                 http.perform(
@@ -266,7 +270,7 @@ class BotHttpTest {
         when(bots.findPage(any(), nullable(Long.class)))
                 .thenAnswer(
                         invocation -> {
-                            BotPageQuery query = invocation.getArgument(0);
+                            CollectionQuery<BotSortField> query = invocation.getArgument(0);
                             Long scope = invocation.getArgument(1);
                             return stored.values().stream()
                                     .map(Bot::details)
@@ -483,10 +487,12 @@ class BotHttpTest {
         assertThat(page.get("hasNext").asBoolean()).isFalse();
         verify(bots)
                 .findPage(
-                        new BotPageQuery(
+                        new CollectionQuery<>(
                                 Integer.MAX_VALUE,
                                 100,
-                                List.of(new Order(Field.NAME, true), new Order(Field.ID, false))),
+                                List.of(
+                                        new Order<>(BotSortField.NAME, true),
+                                        new Order<>(BotSortField.ID, false))),
                         10L);
         for (String bad : List.of("0", "01", "-1", "text", "9223372036854775808")) {
             problem(perform(owner, get(BOTS + "/" + bad)), 400, "invalid_bot_id");

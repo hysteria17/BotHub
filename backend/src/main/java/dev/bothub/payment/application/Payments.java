@@ -79,9 +79,7 @@ public class Payments {
             throw new AccessDeniedException("Account is blocked.");
         }
         lockOwned(userId, cardId);
-        try {
-            user.creditBotties(pack.bottiesAmount());
-        } catch (ArithmeticException error) {
+        if (!user.tryCreditBotties(pack.bottiesAmount())) {
             throw new PaymentFailure(PaymentFailure.Reason.BALANCE_OVERFLOW);
         }
         return new PurchaseResult(pack.bottiesAmount(), user.getBottiesBalance());

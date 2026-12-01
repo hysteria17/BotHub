@@ -85,7 +85,7 @@ class PaymentController {
     }
 
     private static long id(String value) {
-        return CollectionQuery.positiveId(
-                value, () -> new InvalidInput(PaymentErrors.INVALID_CARD_ID));
+        return CollectionQuery.positiveId(value)
+                .orElseThrow(() -> new InvalidInput(PaymentErrors.INVALID_CARD_ID));
     }
 }

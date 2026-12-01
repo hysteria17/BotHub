@@ -395,7 +395,7 @@ class PaymentHttpTest {
                                 """
                         {"creditedBotties":500,"bottiesBalance":650}
                         """));
-        user.creditBotties(Integer.MAX_VALUE - 650);
+        assertThat(user.tryCreditBotties(Integer.MAX_VALUE - 650)).isTrue();
         problem(
                 write(owner, post(PURCHASES).contentType(JSON).content(BUY)),
                 409,

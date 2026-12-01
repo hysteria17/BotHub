@@ -62,8 +62,8 @@ public class AccountAuthentication {
             throw new BadCredentialsException("The email or password is incorrect.");
         }
         Instant now = now();
-        if (!now.isBefore(user.getLastDailyRewardAt().plus(REWARD_INTERVAL))) {
-            user.grantDailyReward(now);
+        if (!now.isBefore(user.getLastDailyRewardAt().plus(REWARD_INTERVAL))
+                && user.tryGrantDailyReward(now)) {
             events.recordOnCommit(AccountEvents.Change.DAILY_REWARD_GRANTED, user.getId());
         }
         return toAccount(user);

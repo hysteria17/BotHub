@@ -3,11 +3,12 @@ package dev.bothub.bot.application;
 import dev.bothub.auth.application.Account;
 import dev.bothub.bot.application.BotOperationException.Failure;
 import dev.bothub.bot.domain.BotDetails;
-import dev.bothub.bot.domain.BotPageQuery;
 import dev.bothub.bot.domain.BotSettings;
+import dev.bothub.bot.domain.BotSortField;
 import dev.bothub.bot.domain.BotSummary;
 import dev.bothub.bot.persistence.Bot;
 import dev.bothub.bot.persistence.BotRepository;
+import dev.bothub.http.CollectionQuery;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.hibernate.exception.ConstraintViolationException;
@@ -29,7 +30,7 @@ public class BotManagement {
 
     public record CatalogChanged() {}
 
-    public Page list(Account account, BotPageQuery query, boolean mine) {
+    public Page list(Account account, CollectionQuery<BotSortField> query, boolean mine) {
         Long ownerId = mine ? Long.valueOf(account.id()) : ownerScope(account);
         var rows = bots.findPage(query, ownerId);
         return new Page(

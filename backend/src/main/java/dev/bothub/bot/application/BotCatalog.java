@@ -1,10 +1,10 @@
 package dev.bothub.bot.application;
 
-import dev.bothub.bot.domain.BotPageQuery;
-import dev.bothub.bot.domain.BotPageQuery.Field;
-import dev.bothub.bot.domain.BotPageQuery.Order;
+import dev.bothub.bot.domain.BotSortField;
 import dev.bothub.bot.domain.CatalogBot;
 import dev.bothub.bot.persistence.BotRepository;
+import dev.bothub.http.CollectionQuery;
+import dev.bothub.http.CollectionQuery.Order;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.cache.annotation.Cacheable;
@@ -13,8 +13,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 @Service
 public class BotCatalog {
-    private static final BotPageQuery DEFAULT_PAGE =
-            new BotPageQuery(0, 25, List.of(new Order(Field.ID, false)));
+    private static final CollectionQuery<BotSortField> DEFAULT_PAGE =
+            new CollectionQuery<>(0, 25, List.of(new Order<>(BotSortField.ID, false)));
     private final BotRepository bots;
     private volatile String defaultPageCacheKey = UUID.randomUUID().toString();
 
@@ -26,7 +26,7 @@ public class BotCatalog {
             cacheNames = CatalogCacheConfiguration.CACHE_NAME,
             condition = "#root.target.isDefaultPage(#p0, #p1)",
             key = "#root.target.defaultPageCacheKey()")
-    public CatalogBot.Page list(BotPageQuery query, String search) {
+    public CatalogBot.Page list(CollectionQuery<BotSortField> query, String search) {
         var rows = bots.findCatalogPage(query, search);
         return new CatalogBot.Page(
                 rows.stream().limit(query.pageSize()).toList(),
@@ -35,7 +35,7 @@ public class BotCatalog {
                 rows.size() > query.pageSize());
     }
 
-    public boolean isDefaultPage(BotPageQuery query, String search) {
+    public boolean isDefaultPage(CollectionQuery<BotSortField> query, String search) {
         return search.isEmpty() && DEFAULT_PAGE.equals(query);
     }
 

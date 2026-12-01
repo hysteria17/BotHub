@@ -66,13 +66,23 @@ public class User {
         return lastDailyRewardAt;
     }
 
-    public void grantDailyReward(Instant rewardAt) {
-        creditBotties(50);
+    public boolean tryGrantDailyReward(Instant rewardAt) {
+        if (!tryCreditBotties(50)) {
+            return false;
+        }
         lastDailyRewardAt = rewardAt;
+        return true;
     }
 
-    public void creditBotties(int amount) {
-        bottiesBalance = Math.addExact(bottiesBalance, amount);
+    public boolean tryCreditBotties(int amount) {
+        if (amount < 0) {
+            throw new IllegalArgumentException("A Bottie credit must be non-negative.");
+        }
+        if (amount > Integer.MAX_VALUE - bottiesBalance) {
+            return false;
+        }
+        bottiesBalance += amount;
+        return true;
     }
 
     public void spendBotties(int amount) {

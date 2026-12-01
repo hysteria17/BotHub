@@ -1,16 +1,16 @@
 # Backend refactoring plan
 
-Start with the chat history query. It is the smallest change and removes a database join on every history page. The next two steps simplify pagination and input validation while preserving the [API contract](api-conventions.md). The balance cap in step 4 can be implemented independently.
+All four steps are implemented. Chat history uses a publication check, bot and model lists share one pagination type, and callers use a common positive-ID parser. The [product specification](product-specification.md) and [sign-in contract](openapi.yaml) define how the balance cap applies to daily rewards.
 
 ## 1. Check bot publication directly when reading chat history
 
-`ChatTransactions.history` calls `findPublished` and discards the returned catalog detail. That query joins the owner row to read the username. Add the Spring Data derived method `boolean existsByIdAndPublishedTrue(long id)` to `BotRepository` and use it inside the existing repeatable-read history transaction. Keep the detail query for the public catalog, where the username is displayed.
+The catalog detail query joins the owner row to read the username. Chat history only needs to know whether the bot is published. Add the Spring Data derived method `boolean existsByIdAndPublishedTrue(long id)` to `BotRepository` and use it inside the existing repeatable-read history transaction. Keep the detail query for the public catalog, where the username is displayed.
 
 Verify with `ChatPostgresTest` that a published bot with no conversation returns empty history, a published bot with messages returns that user's history, and missing and unpublished bots produce the same 404. Inspect the generated existence query once to confirm it reads only the bots table.
 
 ## 2. Pass one pagination type from the API to the repository
 
-`BotQueries` and `ModelQuery` both parse a `CollectionQuery<F>`, copy every sort term, and rebuild the same page and size in feature-specific records. Keep the bot and model sort-field enums and their allowed API names. Return the typed `CollectionQuery` from both parsers, update their service and repository callers, then remove `BotPageQuery`, `ModelPageQuery`, and their duplicate order records. Update the catalog's default-page comparison to use the shared type.
+Bot and model list requests share the same page, size and ordering structure. Keep the bot and model sort-field enums and their allowed API names. Return the typed `CollectionQuery` from both parsers, update their service and repository callers, then remove `BotPageQuery`, `ModelPageQuery`, and their duplicate order records. Update the catalog's default-page comparison to use the shared type.
 
 Run the bot and model HTTP and PostgreSQL tests and `CatalogPageCacheTest`. Check unknown and repeated parameters, case-insensitive name ordering with the ID tie-breaker, owner and search filters, and the extra row used for `hasNext`. The maximum page at size 100 must pass offset `214748364700` to PostgreSQL and return an empty page with the requested page number. The default catalog page must still qualify for caching.
 

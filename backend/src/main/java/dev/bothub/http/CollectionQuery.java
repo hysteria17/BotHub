@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -58,15 +59,15 @@ public record CollectionQuery<F>(int page, int pageSize, List<Order<F>> order) {
         return new CollectionQuery<>(page, size, List.copyOf(order));
     }
 
-    public static long positiveId(String value, Supplier<? extends RuntimeException> invalidId) {
+    public static OptionalLong positiveId(String value) {
         if (value.matches("[1-9][0-9]{0,18}")) {
             try {
-                return Long.parseLong(value);
+                return OptionalLong.of(Long.parseLong(value));
             } catch (NumberFormatException ignored) {
                 // A syntactically valid ID can still exceed BIGINT.
             }
         }
-        throw invalidId.get();
+        return OptionalLong.empty();
     }
 
     private static int number(

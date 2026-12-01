@@ -42,7 +42,12 @@ class CatalogRedisTest {
         try {
             assertThat(cache.get(entry)).isNull();
             cache.put(entry, empty);
-            assertThat(redis.getExpire(key, TimeUnit.MILLISECONDS)).isBetween(55_000L, 60_000L);
+            Awaitility.await()
+                    .atMost(Duration.ofSeconds(5))
+                    .untilAsserted(
+                            () ->
+                                    assertThat(redis.getExpire(key, TimeUnit.MILLISECONDS))
+                                            .isBetween(55_000L, 60_000L));
             assertThat(redis.expire(key, Duration.ofMillis(1500))).isTrue();
             assertThat(cache.get(entry, CatalogBot.Page.class)).isEqualTo(empty);
             assertThat(redis.getExpire(key, TimeUnit.MILLISECONDS)).isBetween(1L, 1500L);
@@ -51,7 +56,12 @@ class CatalogRedisTest {
                     .until(() -> Boolean.FALSE.equals(redis.hasKey(key)));
             assertThat(cache.get(entry)).isNull();
             cache.put(entry, populated);
-            assertThat(cache.get(entry, CatalogBot.Page.class)).isEqualTo(populated);
+            Awaitility.await()
+                    .atMost(Duration.ofSeconds(5))
+                    .untilAsserted(
+                            () ->
+                                    assertThat(cache.get(entry, CatalogBot.Page.class))
+                                            .isEqualTo(populated));
         } finally {
             try {
                 redis.delete(key);

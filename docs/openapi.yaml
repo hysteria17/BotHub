@@ -136,7 +136,9 @@ paths:
         Validate the CSRF token against the incoming browser session before
         checking credentials. Match email case-insensitively. Use the password
         exactly as entered. At successful sign-in, grant 50 Botties if the
-        server's current instant is at least 24 hours after the last reward.
+        server's current instant is at least 24 hours after the last reward and
+        the full credit fits within the 2,147,483,647-Bottie cap. Otherwise
+        sign-in succeeds with the current balance and reward timestamp.
         Update the balance and reward timestamp atomically per account so that
         concurrent sign-ins can grant at most one reward for the same eligibility
         window. Failed sign-ins leave the balance and reward timestamp unchanged.

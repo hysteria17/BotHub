@@ -1,8 +1,9 @@
 package dev.bothub.model.persistence;
 
-import dev.bothub.model.domain.ModelPageQuery;
+import dev.bothub.http.CollectionQuery;
+import dev.bothub.model.domain.ModelSortField;
 import java.util.List;
 
 public interface ModelPages {
-    List<Model> findPage(ModelPageQuery query);
+    List<Model> findPage(CollectionQuery<ModelSortField> query);
 }

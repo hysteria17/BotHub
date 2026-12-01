@@ -31,7 +31,7 @@ class CatalogController {
     @GetMapping(CatalogRoutes.DETAIL)
     CatalogBot view(@PathVariable String botId) {
         return catalog.view(
-                CollectionQuery.positiveId(
-                        botId, () -> new BotErrors.InvalidInput(BotErrors.INVALID_ID)));
+                CollectionQuery.positiveId(botId)
+                        .orElseThrow(() -> new BotErrors.InvalidInput(BotErrors.INVALID_ID)));
     }
 }

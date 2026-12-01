@@ -98,6 +98,35 @@ class AccountPostgresTest {
     }
 
     @Test
+    void skipsRewardsUntilTheFullAmountFits(CapturedOutput output) {
+        String email = "balance-cap@example.test";
+        var account = accounts.register(email, PASSWORD);
+        transactions.executeWithoutResult(
+                status -> {
+                    var user = users.lockById(account.id()).orElseThrow();
+                    assertThat(user.tryCreditBotties(Integer.MAX_VALUE - account.bottiesBalance()))
+                            .isTrue();
+                });
+        when(clock.instant()).thenReturn(REWARD_AT);
+        assertThat(accounts.signIn(email, PASSWORD).bottiesBalance()).isEqualTo(Integer.MAX_VALUE);
+        transactions.executeWithoutResult(
+                status -> users.lockById(account.id()).orElseThrow().spendBotties(49));
+        assertThat(accounts.signIn(email, PASSWORD).bottiesBalance())
+                .isEqualTo(Integer.MAX_VALUE - 49);
+        assertThat(users.findById(account.id()).orElseThrow().getLastDailyRewardAt())
+                .isEqualTo(REGISTERED_AT);
+        assertThat(eventCount(output, "daily_reward_granted")).isZero();
+
+        transactions.executeWithoutResult(
+                status -> users.lockById(account.id()).orElseThrow().spendBotties(1));
+        assertThat(accounts.signIn(email, PASSWORD).bottiesBalance()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(users.findById(account.id()).orElseThrow().getLastDailyRewardAt())
+                .isEqualTo(REWARD_AT);
+        assertThat(accounts.signIn(email, PASSWORD).bottiesBalance()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(eventCount(output, "daily_reward_granted")).isEqualTo(1);
+    }
+
+    @Test
     void grantsOneRewardAcrossTwoConcurrentSignIns(CapturedOutput output) throws Exception {
         String email = "concurrent@example.test";
         Account registered = accounts.register(email, PASSWORD);

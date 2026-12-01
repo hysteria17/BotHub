@@ -67,6 +67,7 @@ class BotController {
     }
 
     private static long id(String value) {
-        return CollectionQuery.positiveId(value, () -> new InvalidInput(BotErrors.INVALID_ID));
+        return CollectionQuery.positiveId(value)
+                .orElseThrow(() -> new InvalidInput(BotErrors.INVALID_ID));
     }
 }

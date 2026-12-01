@@ -1,8 +1,9 @@
 package dev.bothub.model.application;
 
+import dev.bothub.http.CollectionQuery;
 import dev.bothub.model.domain.ModelDetails;
-import dev.bothub.model.domain.ModelPageQuery;
 import dev.bothub.model.domain.ModelSettings;
+import dev.bothub.model.domain.ModelSortField;
 import dev.bothub.model.persistence.Model;
 import dev.bothub.model.persistence.ModelRepository;
 import java.util.List;
@@ -22,7 +23,7 @@ public class ModelManagement {
         this.events = events;
     }
 
-    public Page list(ModelPageQuery query) {
+    public Page list(CollectionQuery<ModelSortField> query) {
         var rows = models.findPage(query);
         var items = rows.stream().limit(query.pageSize()).map(Model::details).toList();
         return new Page(items, query.page(), query.pageSize(), rows.size() > query.pageSize());

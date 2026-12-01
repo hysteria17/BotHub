@@ -10,6 +10,8 @@ public interface BotRepository extends JpaRepository<Bot, Long>, BotPages {
     String MANAGED_BOT =
             "select b from Bot b where b.id = :id and (:ownerId is null or b.ownerId = :ownerId)";
 
+    boolean existsByIdAndPublishedTrue(long id);
+
     @Query(MANAGED_BOT)
     Optional<Bot> findManaged(long id, Long ownerId);
 

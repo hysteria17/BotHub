@@ -1,8 +1,9 @@
 package dev.bothub.bot.persistence;
 
-import dev.bothub.bot.domain.BotPageQuery;
+import dev.bothub.bot.domain.BotSortField;
 import dev.bothub.bot.domain.BotSummary;
 import dev.bothub.bot.domain.CatalogBot;
+import dev.bothub.http.CollectionQuery;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Optional;
@@ -17,7 +18,7 @@ class BotPagesImpl implements BotPages {
     }
 
     @Override
-    public List<BotSummary> findPage(BotPageQuery query, Long ownerId) {
+    public List<BotSummary> findPage(CollectionQuery<BotSortField> query, Long ownerId) {
         String scope = ownerId == null ? "" : " WHERE b.user_id = :ownerId";
         var rows =
                 entities.unwrap(Session.class)
@@ -38,7 +39,8 @@ class BotPagesImpl implements BotPages {
     }
 
     @Override
-    public List<CatalogBot.Card> findCatalogPage(BotPageQuery query, String search) {
+    public List<CatalogBot.Card> findCatalogPage(
+            CollectionQuery<BotSortField> query, String search) {
         String filter =
                 search.isEmpty()
                         ? ""
@@ -77,7 +79,7 @@ class BotPagesImpl implements BotPages {
                 .uniqueResultOptional();
     }
 
-    private static String orderBy(BotPageQuery query) {
+    private static String orderBy(CollectionQuery<BotSortField> query) {
         return query.order().stream()
                 .map(
                         term -> {
