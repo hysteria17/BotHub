@@ -120,7 +120,7 @@ A saved synthetic test card associated with a user and selectable for a simulate
 | `expiration_year` | `TEXT` | NOT NULL | Full entered value; no format validation in the MVP. |
 | `cvc` | `TEXT` | NOT NULL | Full entered value. |
 
-**Relationships:** User 1—N PaymentCard.
+**Relationships:** User 1—N PaymentCard. An index on `(user_id, id)` supports owner-scoped pagination and account deletion.
 
 **Rules:** A user may add, edit, and delete multiple cards; any saved card can be selected for a simulated package purchase. No payment-card reference or purchase record is persisted for a purchase. These fields may contain synthetic test data only: the application must never be deployed to production or used with real payment card data. Deleting a user cascades to their cards.
 

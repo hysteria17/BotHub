@@ -67,8 +67,12 @@ public class User {
     }
 
     public void grantDailyReward(Instant rewardAt) {
-        bottiesBalance = Math.addExact(bottiesBalance, 50);
+        creditBotties(50);
         lastDailyRewardAt = rewardAt;
+    }
+
+    public void creditBotties(int amount) {
+        bottiesBalance = Math.addExact(bottiesBalance, amount);
     }
 
     public void spendBotties(int amount) {

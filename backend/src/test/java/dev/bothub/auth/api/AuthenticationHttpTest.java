@@ -18,6 +18,7 @@ import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
+import dev.bothub.payment.persistence.PaymentCardRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Optional;
@@ -75,6 +76,7 @@ class AuthenticationHttpTest {
     @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository models;
+    @MockitoBean private PaymentCardRepository paymentCards;
     @MockitoBean private ChatTransactions chats;
 
     private MockMvc http;

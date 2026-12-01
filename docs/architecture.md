@@ -66,17 +66,25 @@ Deleting a model clears live references through the foreign keys while preservin
 
 The chat page follows pagination for both history and models. It updates the displayed balance from the successful send response and reloads the current account and history after unsuccessful sends or an explicit refresh. Subsequent submissions require user action. A chat sign-in redirect carries the local chat path through sign-in and registration.
 
+## Saved test cards and simulated purchases
+
+The Account page shows the current balance in both **Profile** and **Payment methods**. Payment reads and writes require an active session. Each card query is scoped to the session account, including for administrators. Card responses expose a masked number and omit the CVC. Details include the expiration fields. PostgreSQL stores the synthetic values in `payment_cards` and cascades account deletion to its cards.
+
+The fixed package catalog supplies both the displayed USD prices and purchase amounts. A purchase transaction locks the account row used for chat charges and sign-in rewards, verifies that the account is active, and then takes a write lock on the selected card using its ID and owner. Card edits and deletes take the same card lock. An edit applies its merge patch to the latest committed card. If deletion commits first, checkout returns `404` without crediting the balance. If checkout locks the card first, its credit can commit before deletion. PostgreSQL stores the resulting balance as the only purchase write. A credit that would exceed the integer range returns `409`.
+
+The purchase response carries the committed balance to the Account page. Checkout allows one pending confirmation at a time. After an uncertain outcome it reads `GET /api/v1/users/me` before enabling another confirmation. The refreshed balance can include other account activity, so the interrupted outcome remains uncertain.
+
 ## Logging
 
-The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model, bot management, and public bot detail routes use the `/api/v1/models/{modelId}`, `/api/v1/bots/{botId}`, and `/api/v1/catalog/bots/{botId}` templates. Chat request logs use the three routes from the API contract. These routes are also recorded for requests that security rejects before handler mapping.
+The backend logs API completions, account outcomes, and model outcomes through SLF4J. A server-generated request ID links the response header to the request log and the account or model events produced during that request. The request log uses route templates or known static routes. Registration, reward, username change, and model write success events are emitted after the transaction commits. A model outcome records success or failure and includes a stable failure code when applicable. Model, bot management, and public bot detail routes use the `/api/v1/models/{modelId}`, `/api/v1/bots/{botId}`, and `/api/v1/catalog/bots/{botId}` templates. Chat and payment request logs use their routes from the API contract, including the `/api/v1/payment-cards/{paymentCardId}` template. These routes are also recorded for requests that security rejects before handler mapping.
 
-Application log fields use internal account and model IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, query strings, bot content, model settings, and provider payloads. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email addresses, bot names, and model identifiers. See the [console format settings](../README.md#backend-logs).
+Application log fields use internal account and model IDs and omit emails, usernames, credentials, tokens, cookies, request bodies, query strings, bot content, model settings, provider payloads, and submitted card fields. The PostgreSQL driver omits detailed server error fields from exception messages so that duplicate-key diagnostics omit email addresses, bot names, and model identifiers. See the [console format settings](../README.md#backend-logs).
 
 ## API
 
 Follow the [API conventions](api-conventions.md) for versioning, HTTP methods, JSON representations, errors, collection queries, authentication, and retries.
 
-The [OpenAPI contract](openapi.yaml) defines the chat selector, paginated history, synchronous send, and sanitized provider errors.
+The [OpenAPI contract](openapi.yaml) defines the chat selector, paginated history, synchronous send, sanitized provider errors, saved cards, and simulated purchases.
 
 ## Database and state
 

@@ -6,6 +6,7 @@ import dev.bothub.auth.persistence.UserRepository;
 import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.model.persistence.ModelRepository;
+import dev.bothub.payment.persistence.PaymentCardRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +24,7 @@ class BotHubApplicationTest {
     @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository models;
+    @MockitoBean private PaymentCardRepository paymentCards;
     @MockitoBean private ChatTransactions chats;
 
     @Test

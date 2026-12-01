@@ -7,6 +7,7 @@ import dev.bothub.bot.api.BotRequest;
 import dev.bothub.bot.api.CatalogRoutes;
 import dev.bothub.chat.api.ChatRoutes;
 import dev.bothub.model.api.ModelRequest;
+import dev.bothub.payment.api.PaymentRoutes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
@@ -108,7 +109,8 @@ class SessionSecurity {
                                                 request ->
                                                         ModelRequest.route(request) != null
                                                                 || BotRequest.route(request) != null
-                                                                || ChatRoutes.route(request)
+                                                                || ChatRoutes.route(request) != null
+                                                                || PaymentRoutes.route(request)
                                                                         != null)
                                         .authenticated()
                                         .anyRequest()

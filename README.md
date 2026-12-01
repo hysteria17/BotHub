@@ -86,6 +86,12 @@ Open [BotHub](http://127.0.0.1:5173) to browse published bots. The **BotHub home
 
 From a published bot’s detail page, choose **Start chat**. Sign in if prompted, check your Bottie balance and each model’s price, then select a model and send a message. A saved reply deducts its price once and updates the displayed balance. If the chat reports insufficient Botties, choose a cheaper model or refresh after another send completes. Reopen the same chat to recover its messages and saved model. If the saved model was removed, choose an available model before sending again. After an interrupted send, use **Refresh chat** to check both the history and balance before submitting another message.
 
+### Save test cards and buy Botties
+
+Open **Account → Payment methods** and choose **Add card**. Use synthetic text such as `Demo card`, `synthetic-card-0042`, `07`, `2035`, and `demo-cvc`. The saved card shows `****0042`. Use **Edit** to view or update the display name and expiration. Leave the number and CVC inputs empty to keep the saved values. Use **Delete** and **Confirm delete** to remove a card.
+
+Under **Buy Botties**, choose a package and a saved card, then choose **Review purchase** and **Confirm purchase**. A 500-Bottie purchase costs a simulated USD 10 and raises a new account's balance from 150 to 650. If a confirmation is interrupted, the page checks the current balance before enabling another confirmation. Use **Refresh balance** if that check fails.
+
 ### Backend logs
 
 The backend terminal shows readable text logs by default. Each API request records its method, route, status, duration in milliseconds, and request ID. The response includes the same ID in `X-Request-ID`, which you can find in the browser's Network tab and use to locate related account and model events. Account events cover successful registration, sign-in success and failure, daily rewards, username changes, and sign-out. Model events cover list and detail requests, writes, connection checks, and rejected requests. They include account and model IDs when available and a stable reason for failures. Model credentials, settings, and provider payloads are omitted.
@@ -106,7 +112,7 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs these checks on pus
 
 ### Run the PostgreSQL integration tests
 
-Use the PostgreSQL instance already running for local development. The bootstrap, account, model, bot, and chat tests use isolated scratch schemas in `appdb` and drop them after the tests. The configured database user needs permission to create schemas.
+Use the PostgreSQL instance already running for local development. The bootstrap, account, model, bot, chat, and payment tests use isolated scratch schemas in `appdb` and drop them after the tests. The configured database user needs permission to create schemas.
 
 Run the migration and concurrency tests from the repository root. A separate test JVM for each class releases its connection pool before the next class starts.
 
@@ -118,10 +124,10 @@ BOTHUB_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/appdb \
 BOTHUB_TEST_POSTGRES_USER=app \
 BOTHUB_TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
 mvn -f backend/pom.xml -DreuseForks=false \
-  -Dtest=BootstrapAdministratorPostgresTest,AccountPostgresTest,ModelPostgresTest,BotPostgresTest,ChatPostgresTest test
+  -Dtest=BootstrapAdministratorPostgresTest,AccountPostgresTest,ModelPostgresTest,BotPostgresTest,ChatPostgresTest,PaymentPostgresTest test
 ```
 
-Export `BOTHUB_TEST_OLLAMA_MODEL` with an installed tag from `ollama list` before running the tests to exercise the existing Ollama service. `ModelPostgresTest` checks the administrator’s connection test and model lifecycle through MockMvc. `ChatPostgresTest` checks the paid release flow in process, from model setup and bot publication through catalog search, registration, and two 5-Bottie replies. It verifies both charges, the saved model and reopened history, and sign-out. The remaining chat integration cases use a stub provider.
+Export `BOTHUB_TEST_OLLAMA_MODEL` with an installed tag from `ollama list` before running the tests to exercise the existing Ollama service. `ModelPostgresTest` checks the administrator’s connection test and model lifecycle through MockMvc. `ChatPostgresTest` checks the paid release flow in process, from model setup and bot publication through catalog search, registration, and two 5-Bottie replies. It verifies both charges, the saved model and reopened history, and sign-out. The remaining chat integration cases use a stub provider. `PaymentPostgresTest` verifies the V4-to-V5 migration, the purchase flow from 150 to 650 Botties through MockMvc, and row-lock behavior when purchases overlap with card deletion, chat charges, or sign-in rewards. To run only the payment checks, use `-Dtest=PaymentHttpTest,PaymentPostgresTest` with the same database environment.
 
 ### Run the Redis catalog integration test
 

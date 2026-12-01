@@ -29,7 +29,7 @@ export function App({
     pathname === "/admin" ||
     pathname === "/account" ||
     pathname === "/bots";
-  const { session, retry, updateAccount, updateBalance, endSession } =
+  const { session, retry, updateUsername, updateBalance, endSession } =
     useAccountSession(protectedRoute, signInLocation);
 
   const authForm = pathname !== "/" && detail === null && !protectedRoute;
@@ -62,7 +62,8 @@ export function App({
           showBots={pathname === "/bots"}
           requestAllBots={allBots}
           session={session}
-          onAccountUpdated={updateAccount}
+          onAccountUpdated={updateUsername}
+          onBalanceUpdated={updateBalance}
           onSessionEnded={endSession}
         />
       ) : pathname === "/register" ? (

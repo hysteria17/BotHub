@@ -5,6 +5,7 @@ import dev.bothub.bot.api.BotRequest;
 import dev.bothub.bot.api.CatalogRoutes;
 import dev.bothub.chat.api.ChatRoutes;
 import dev.bothub.model.api.ModelRequest;
+import dev.bothub.payment.api.PaymentRoutes;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -90,6 +91,10 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         String chatRoute = ChatRoutes.route(request);
         if (chatRoute != null) {
             return chatRoute;
+        }
+        String paymentRoute = PaymentRoutes.route(request);
+        if (paymentRoute != null) {
+            return paymentRoute;
         }
         String catalogRoute = CatalogRoutes.route(request);
         if (catalogRoute != null) {

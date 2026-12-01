@@ -25,10 +25,13 @@ export function useAccountSession(
     setAttempt((previous) => previous + 1);
   }
 
-  const updateAccount = useCallback((account: Account) => {
+  const updateUsername = useCallback((account: Account) => {
     setSession((current) =>
       current.kind === "allowed" && current.account.id === account.id
-        ? { kind: "allowed", account }
+        ? {
+            kind: "allowed",
+            account: { ...current.account, username: account.username },
+          }
         : current,
     );
   }, []);
@@ -49,5 +52,5 @@ export function useAccountSession(
     [],
   );
 
-  return { session, retry, updateAccount, updateBalance, endSession };
+  return { session, retry, updateUsername, updateBalance, endSession };
 }

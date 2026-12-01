@@ -32,6 +32,7 @@ function protectedMarkup(access: AccountAccess, adminOnly: boolean) {
     <ProtectedContent
       access={access}
       adminOnly={adminOnly}
+      onBalanceUpdated={() => {}}
       onAccountUpdated={vi.fn()}
       onDenied={vi.fn()}
       onSessionEnded={vi.fn()}

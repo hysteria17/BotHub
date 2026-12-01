@@ -117,7 +117,7 @@ Versions, deployment architecture, authentication method, and specific LLM provi
 - Every new user starts with 100 Botties and receives the 50-Bottie login reward when the account is created, for an initial balance of 150 Botties. Grant subsequent rewards at successful sign-in after at least 24 hours have elapsed since the previous reward.
 - The Bottie balance is a non-negative integer. New accounts initialize `last_daily_reward_at` when the initial reward is granted; later rewards update it when granted.
 - Users can redeem promo codes for Botties; redemption rules are defined below.
-- The planned Bottie purchase packages are:
+- The fixed Bottie purchase packages are:
 
   | Botties | Price |
   |---:|---:|

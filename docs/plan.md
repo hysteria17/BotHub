@@ -4,7 +4,7 @@
 
 A visitor can find a published bot, register or sign in, choose an available model, and have a conversation with the bot. The signed-in user can reopen the conversation and see the remaining Bottie balance. One synthetic published bot and one locally configured Ollama model are enough to demonstrate this flow. Registration provides 150 Botties for the first requests.
 
-The first technical milestone is an administrator testing and managing local Ollama models (slices 1–3). Basic chat is available after slice 6. The first release with Bottie charging is ready after slice 7. Plan the remaining workflows in the [draft MVP specification](product-specification.md) after the first release is ready.
+The first technical milestone is an administrator testing and managing local Ollama models (slices 1–3). Basic chat is available after slice 6. The first release with Bottie charging is ready after slice 7. Slice 8 follows with simulated Bottie purchases. The [draft MVP specification](product-specification.md) describes the remaining workflows.
 
 Each slice delivers its PostgreSQL changes, server behavior and authorization, API contract, and React workflow together. Add Flyway migrations as the relevant entities enter the product. Use the [architecture](architecture.md), [domain model](entity-domain-model.md), and [API conventions](api-conventions.md) for implementation and document each endpoint contract in its slice. Use the [local setup](../README.md#local-infrastructure) and synthetic test data throughout.
 
@@ -153,8 +153,31 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 **Release check.** On a fresh local database, the administrator tests and saves a local model with a positive request cost, then creates and publishes a sample bot. A visitor can find the bot through home-page search, open its details, register, sign in, click **Start chat**, select the model, send a message, see the charged balance, reopen the chat with its history intact, and sign out.
 
+## Post-release · Buy Botties
+
+### 8. Manage test cards and buy Bottie packages
+
+**Status — Completed.**
+
+**Story.** As a signed-in user, I can add, view, edit, and delete my test cards in the **Payment methods** tab on the **Account** page. I can select any of my saved cards to buy a Bottie package in a simulated checkout.
+
+**API contract.** The [OpenAPI YAML](openapi.yaml) defines card creation and listing at `/api/v1/payment-cards`, card detail, editing, and deletion at `/api/v1/payment-cards/{paymentCardId}`, package listing at `/api/v1/bottie-packages`, and purchase confirmation at `/api/v1/bottie-purchases`.
+
+**Implementation plan.** [Slice 8 implementation plan](slice-8-implementation-plan.md).
+
+**Acceptance criteria**
+
+- The **Account** page has a dedicated **Payment methods** tab where an active user can list their saved cards, open a card's details, and add multiple cards. The list shows each card's display name and masked number. The detail view also shows the expiration month and year. An empty list offers **Add card**.
+- The add and edit forms accept a display name, card number, expiration month and year, and CVC. The edit form pre-fills the display name and expiration and lets the user keep or replace the saved number and CVC. BotHub accepts synthetic card values as text without card-format validation and persists them in PostgreSQL under the signed-in account. Full card numbers and CVCs stay out of API responses and logs.
+- A user can permanently delete a saved card after confirming. Additions and edits appear in the card list and checkout selector after saving and persist across reloads. A deleted card disappears from both views, and later requests for its ID return `404`.
+- Checkout offers 200 Botties for USD 5, 500 for USD 10, and 1,000 for USD 20, as defined in the [product specification](product-specification.md#9-botties-and-payments). The user selects a package and one of their saved cards, then confirms the simulated purchase. If the user has no saved cards, checkout prompts them to add one. Use only synthetic test card data in the local app. The purchase runs entirely inside BotHub.
+- The server requires an active session for card and purchase operations and CSRF protection for writes. The card list is scoped to the signed-in account, and viewing, editing, or deleting a card owned by another account returns `404`, including for administrators. The server credits the configured package amount only after verifying the package and that the selected card belongs to the caller. An unknown package or a missing, deleted, or other account's card leaves the balance unchanged.
+- Each successful purchase increments the balance in one PostgreSQL transaction using the same account row lock as chat charges and sign-in rewards. The response returns the committed balance, and the account page refreshes its display. Checkout disables repeat submission while the request is pending and refreshes the balance after an interrupted request before the user can confirm again.
+
+**Depends on** slices 2 and 7 for signed-in accounts and balance handling. This slice introduces `payment_cards` using the [domain model](entity-domain-model.md#payment-cards).
+
 ## Implementation order and open decisions
 
-- Deliver **1 → 2 → 3 → 4 → 5** for administrator sign-in, regular user accounts, model setup, bot management, and the public catalog. Implement basic chat in **6**, then add charging in **7**.
+- Deliver **1 → 2 → 3 → 4 → 5** for administrator sign-in, regular user accounts, model setup, bot management, and the public catalog. Implement basic chat in **6**, then add charging in **7** and saved card management and simulated purchases in **8**.
 - The first administrator is created by the initial Flyway migration. Define the environment variable names and how the migration receives the bootstrap values in slice 1. Choose a local model for slice 3 and create a sample bot through the management interface in slice 4.
 - Track the specification's educational exercises separately from this delivery sequence. Resolve any open access rules in the affected product and endpoint specifications.

@@ -1,9 +1,9 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.5.0'
+  version: '1.6.0'
   description: |
-    Release 1, slices 1–7.
+    Release 1, slices 1–7, and slice 8 for saved test cards and simulated Bottie purchases.
     The browser uses the same origin as the API and sends
     the session cookie when available. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
@@ -1362,6 +1362,345 @@ paths:
           $ref: '#/components/responses/ChatProviderError'
         '504':
           $ref: '#/components/responses/ChatProviderTimeout'
+  /payment-cards:
+    get:
+      operationId: listPaymentCards
+      summary: List the caller's saved test cards
+      description: |
+        Require an authenticated, active account. List only cards owned by the
+        caller, including for administrators. Sort by numeric `id` ascending
+        by default. An empty collection or a page beyond the end returns `200`
+        with empty `items`, the requested page and page size, and `hasNext: false`.
+      security:
+        - browserSession: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: sort
+          in: query
+          description: Sort by numeric ID ascending (`id`) or descending (`-id`).
+          schema:
+            type: string
+            enum: [id, '-id']
+            default: id
+      responses:
+        '200':
+          description: A page of masked card summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentCardPage'
+              example:
+                items:
+                  - id: '42'
+                    displayName: Demo card
+                    maskedCardNumber: '****0042'
+                page: 0
+                pageSize: 25
+                hasNext: false
+        '400':
+          description: An unknown or repeated query parameter or invalid value produces `invalid_query_parameter`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createPaymentCard
+      summary: Save a synthetic test card
+      description: |
+        Require an authenticated, active account and a valid CSRF token. Check
+        the session and account before CSRF. Assign card ownership from the
+        session and return the saved card after commit. Accept synthetic test
+        data only. Full card numbers and CVCs are write-only and stay out of
+        responses, diagnostics, and logs. Clients do not automatically retry
+        this POST.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCardCreate'
+            example:
+              displayName: Demo card
+              cardNumber: 'synthetic-card-0042'
+              expirationMonth: '07'
+              expirationYear: '2035'
+              cvc: demo-cvc
+      responses:
+        '201':
+          description: Test card saved.
+          headers:
+            Location:
+              required: true
+              description: URI of the created card.
+              schema:
+                type: string
+                format: uri-reference
+                pattern: '^/api/v1/payment-cards/[1-9][0-9]*$'
+                examples: ['/api/v1/payment-cards/42']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentCard'
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          $ref: '#/components/responses/InvalidPaymentCard'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /payment-cards/{paymentCardId}:
+    parameters:
+      - name: paymentCardId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PaymentCardId'
+    get:
+      operationId: getPaymentCard
+      summary: Get an owned test card
+      description: |
+        Require an authenticated, active card owner. Return the display name,
+        masked number, and expiration month and year for the edit form. Full
+        card numbers and CVCs stay out of responses and logs.
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Current card details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentCard'
+              example:
+                id: '42'
+                displayName: Demo card
+                maskedCardNumber: '****0042'
+                expirationMonth: '07'
+                expirationYear: '2035'
+        '400':
+          $ref: '#/components/responses/InvalidPaymentCardId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentCardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updatePaymentCard
+      summary: Edit an owned test card
+      description: |
+        Require an authenticated, active card owner and a valid CSRF token.
+        Check the session and account before CSRF. Apply the merge patch
+        atomically to the latest committed card. Omitted fields keep their
+        saved values, including the number and CVC. An empty object returns
+        the current card. Each stored field is required, so explicit `null`
+        fails validation. Return masked details after commit. Full card numbers
+        and CVCs stay out of responses, diagnostics, and logs. Clients do not
+        automatically retry this PATCH.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/PaymentCardPatch'
+            example:
+              displayName: Updated demo card
+              expirationYear: '2036'
+      responses:
+        '200':
+          description: Card details after the patch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentCard'
+        '400':
+          description: An invalid card ID produces `invalid_payment_card_id`. A missing request body or malformed JSON produces `invalid_request_body`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentCardNotFound'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          $ref: '#/components/responses/InvalidPaymentCard'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deletePaymentCard
+      summary: Permanently delete an owned test card
+      description: |
+        Require an authenticated, active card owner and a valid CSRF token.
+        Check the session and account before CSRF. Send this request without a
+        body. Permanently delete the card. Later requests for the same ID
+        return `404`, including purchases that select it.
+      security:
+        - browserSession: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Card deleted. The response has no body.
+        '400':
+          $ref: '#/components/responses/InvalidPaymentCardId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentCardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /bottie-packages:
+    get:
+      operationId: listBottiePackages
+      summary: List the available Bottie packages
+      description: |
+        Require an authenticated, active account. Return the complete fixed
+        catalog of three packages in ascending Bottie amount. This collection
+        has no pagination, filtering, or sorting parameters.
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Fixed package catalog with prices in USD minor units.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BottiePackageCatalog'
+              example:
+                items:
+                  - id: botties-200
+                    bottiesAmount: 200
+                    price: { amountMinor: 500, currency: USD }
+                  - id: botties-500
+                    bottiesAmount: 500
+                    price: { amountMinor: 1000, currency: USD }
+                  - id: botties-1000
+                    bottiesAmount: 1000
+                    price: { amountMinor: 2000, currency: USD }
+        '400':
+          description: Any query parameter produces `invalid_query_parameter`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/BotReadForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /bottie-purchases:
+    post:
+      operationId: purchaseBottiePackage
+      summary: Simulate a Bottie package purchase with a saved test card
+      description: |
+        Require an authenticated, active account and a valid CSRF token. Check
+        the session and account before CSRF. Resolve package price and amount
+        from server configuration. In one transaction, lock the account row
+        used by chat charges and sign-in rewards, verify the selected card is
+        still owned by the caller, and credit the configured Bottie amount.
+        Serialize the card check with deletion so a deletion that commits
+        first makes the card unavailable. Return the resulting balance after
+        commit. Rejected requests and rolled-back transactions add no credit.
+        The purchase is local and simulated. It makes no payment provider call
+        and stores no purchase record or history.
+
+        Every accepted POST is a separate purchase. Keep one submission pending
+        at a time in checkout and do not automatically retry. If the result is
+        uncertain, read the current balance from `GET /users/me` before letting
+        the user confirm another purchase. That balance can also reflect other
+        account activity.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BottiePurchaseRequest'
+            example:
+              packageId: botties-200
+              paymentCardId: '42'
+      responses:
+        '200':
+          description: Package credited successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BottiePurchaseResult'
+              example:
+                creditedBotties: 200
+                bottiesBalance: 350
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/ProtectedWriteForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentCardNotFound'
+        '409':
+          description: A credit that would exceed the integer range of the stored balance produces `botties_balance_overflow`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          description: |
+            Valid JSON with invalid input produces `validation_failed`. Identify
+            issues by JSON Pointer. Use `required` for missing or null fields,
+            `invalid_type` for a non-object body or a field of the wrong type,
+            `invalid_value` for an unsupported package ID or malformed card ID,
+            and `unknown_field` for extra properties. Issue messages omit
+            submitted values.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   parameters:
     ChatBotId:
@@ -1411,6 +1750,36 @@ components:
         type: string
         const: 'Session realm="BotHub"'
   responses:
+    InvalidPaymentCard:
+      description: |
+        Valid JSON with invalid input produces `validation_failed`. Identify
+        issues by JSON Pointer. Use `required` for missing required fields or
+        explicit null, `invalid_type` for a non-object body or non-string
+        values, `blank` for empty or whitespace-only values, `invalid_value`
+        for text containing a null character or malformed Unicode, and `unknown_field` for extra
+        properties. Issue messages omit submitted values.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+    InvalidPaymentCardId:
+      description: A card ID outside the positive decimal BIGINT format produces `invalid_payment_card_id`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PaymentCardNotFound:
+      description: A missing, deleted, or other account's card produces the same `payment_card_not_found` response, including for administrators.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/payment-card-not-found
+            title: Payment card not found
+            status: 404
+            code: payment_card_not_found
+            detail: The selected payment card is unavailable.
     InvalidChatQuery:
       description: An unknown or repeated query parameter or invalid value produces `invalid_query_parameter`.
       content:
@@ -1675,6 +2044,134 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    PaymentCardId:
+      type: string
+      pattern: '^[1-9][0-9]*$'
+      maxLength: 19
+      description: Positive decimal string with a numeric value at most 9223372036854775807. Clients treat it as opaque.
+      examples: ['42']
+    PaymentCardText:
+      type: string
+      pattern: '^(?=[\s\S]*\S)[^\u0000]*$'
+      description: Non-blank text without null characters. Values are accepted as entered, without card-format validation.
+    PaymentCardPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName:
+          $ref: '#/components/schemas/PaymentCardText'
+        cardNumber:
+          $ref: '#/components/schemas/PaymentCardText'
+          writeOnly: true
+          description: Full synthetic test card number.
+        expirationMonth:
+          $ref: '#/components/schemas/PaymentCardText'
+        expirationYear:
+          $ref: '#/components/schemas/PaymentCardText'
+        cvc:
+          $ref: '#/components/schemas/PaymentCardText'
+          writeOnly: true
+          description: Synthetic test CVC.
+    PaymentCardCreate:
+      $ref: '#/components/schemas/PaymentCardPatch'
+      required: [displayName, cardNumber, expirationMonth, expirationYear, cvc]
+    PaymentCardSummary:
+      type: object
+      required: [id, displayName, maskedCardNumber]
+      properties:
+        id:
+          $ref: '#/components/schemas/PaymentCardId'
+        displayName:
+          $ref: '#/components/schemas/PaymentCardText'
+        maskedCardNumber:
+          type: string
+          pattern: '^\*{4}(?:[0-9]{4})?$'
+          description: Four asterisks followed by the last four digits when the stored value is longer than four characters and ends in four ASCII digits. Otherwise return four asterisks only.
+          examples: ['****0042', '****']
+    PaymentCard:
+      $ref: '#/components/schemas/PaymentCardSummary'
+      required: [expirationMonth, expirationYear]
+      unevaluatedProperties: false
+      properties:
+        expirationMonth:
+          $ref: '#/components/schemas/PaymentCardText'
+        expirationYear:
+          $ref: '#/components/schemas/PaymentCardText'
+    PaymentCardPage:
+      type: object
+      required: [items, page, pageSize, hasNext]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentCardSummary'
+            unevaluatedProperties: false
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
+    BottiePackageId:
+      type: string
+      enum: [botties-200, botties-500, botties-1000]
+      description: Stable identifier of a configured package.
+    BottiePackageAmount:
+      type: integer
+      enum: [200, 500, 1000]
+      description: Whole Botties in the configured package.
+    BottiePackageCatalog:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 3
+          maxItems: 3
+          description: |
+            `botties-200` contains 200 Botties for 500 USD minor units,
+            `botties-500` contains 500 for 1000 USD minor units, and
+            `botties-1000` contains 1000 for 2000 USD minor units, in that order.
+          items:
+            type: object
+            required: [id, bottiesAmount, price]
+            properties:
+              id:
+                $ref: '#/components/schemas/BottiePackageId'
+              bottiesAmount:
+                $ref: '#/components/schemas/BottiePackageAmount'
+              price:
+                type: object
+                required: [amountMinor, currency]
+                properties:
+                  amountMinor:
+                    type: integer
+                    enum: [500, 1000, 2000]
+                  currency:
+                    type: string
+                    const: USD
+    BottiePurchaseRequest:
+      type: object
+      additionalProperties: false
+      required: [packageId, paymentCardId]
+      properties:
+        packageId:
+          $ref: '#/components/schemas/BottiePackageId'
+        paymentCardId:
+          $ref: '#/components/schemas/PaymentCardId'
+    BottiePurchaseResult:
+      type: object
+      required: [creditedBotties, bottiesBalance]
+      properties:
+        creditedBotties:
+          $ref: '#/components/schemas/BottiePackageAmount'
+        bottiesBalance:
+          $ref: '#/components/schemas/BottiesBalance'
     ChatPageNumber:
       type: integer
       format: int32

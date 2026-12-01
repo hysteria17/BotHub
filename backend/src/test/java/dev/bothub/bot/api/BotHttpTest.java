@@ -31,6 +31,7 @@ import dev.bothub.bot.persistence.BotRepository;
 import dev.bothub.chat.application.ChatTransactions;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
+import dev.bothub.payment.persistence.PaymentCardRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,6 +89,7 @@ class BotHttpTest {
     @MockitoBean private UserRepository users;
     @MockitoBean private BotRepository bots;
     @MockitoBean private ModelRepository models;
+    @MockitoBean private PaymentCardRepository paymentCards;
     @MockitoBean private ChatTransactions chats;
     @MockitoBean private CacheManager cacheManager;
     private final ConcurrentMapCache cache = spy(new ConcurrentMapCache("catalog"));

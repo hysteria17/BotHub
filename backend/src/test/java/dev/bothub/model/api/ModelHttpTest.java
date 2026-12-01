@@ -28,6 +28,7 @@ import dev.bothub.model.domain.ModelSettings.Connection;
 import dev.bothub.model.persistence.Model;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
+import dev.bothub.payment.persistence.PaymentCardRepository;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -92,6 +93,7 @@ class ModelHttpTest {
     @MockitoBean private BotRepository bots;
     @MockitoBean private UserRepository users;
     @MockitoBean private ModelRepository repository;
+    @MockitoBean private PaymentCardRepository paymentCards;
     @MockitoBean private ChatTransactions chats;
     @MockitoBean private ModelProvider provider;
     private final Map<Long, Model> stored = new LinkedHashMap<>();

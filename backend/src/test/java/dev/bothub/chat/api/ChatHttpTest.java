@@ -23,6 +23,7 @@ import dev.bothub.model.application.ModelOperationException;
 import dev.bothub.model.application.ModelOperationException.Failure;
 import dev.bothub.model.persistence.ModelRepository;
 import dev.bothub.observability.ApiRequestLoggingFilter;
+import dev.bothub.payment.persistence.PaymentCardRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,13 @@ import tools.jackson.databind.ObjectMapper;
             "spring.flyway.enabled=false",
             "spring.data.redis.password="
         })
-@MockitoBean(types = {UserRepository.class, BotRepository.class, ModelRepository.class})
+@MockitoBean(
+        types = {
+            UserRepository.class,
+            BotRepository.class,
+            ModelRepository.class,
+            PaymentCardRepository.class
+        })
 class ChatHttpTest {
     private static final String MODELS = "/api/v1/chat-models";
     private static final String CURRENT = "/api/v1/bots/42/conversations/current";
