@@ -59,7 +59,7 @@ The frontend loads the catalog and public bot details in parallel with the share
 
 The catalog paths are public. Spring MVC returns `405 Method Not Allowed` with `Allow` for unsupported methods that reach it. Unsafe requests pass through CSRF validation first.
 
-Spring Cache stores the current page 0 with 25 items, ID ascending, and empty search as JSON in Redis. The entry contains public cards and pagination metadata and expires 60 seconds after it is stored, including for an empty page. Cache hits preserve the original expiration. Searches, other pages or sort orders, and detail requests read from PostgreSQL. Every HTTP response carries its own request ID and uses `Cache-Control: no-store`.
+Spring Cache stores the current page 0 with 25 items, ID ascending, and empty search as JSON in Redis. The entry contains public cards, pagination metadata, and the empty `q` value. It expires 60 seconds after it is stored, including for an empty page. Cache hits preserve the original expiration. Searches, other pages or sort orders, and detail requests read from PostgreSQL. Every HTTP response carries its own request ID and uses `Cache-Control: no-store`.
 
 Publishing, unpublishing, deleting a published bot, or changing its public name or description switches to a new cache key after commit. Each backend start also starts with a new key. A read that overlaps a catalog write uses the key it started with, and Redis expires entries under retired keys using their normal TTL. The key switch works independently of Redis availability. Cache read or fill failures fall back to PostgreSQL and log a warning without exception details. The Redis connection and command timeouts are both 250 milliseconds.
 

@@ -135,10 +135,10 @@ class SessionSecurity {
                         auth ->
                                 auth.requestMatchers(publicRoutes)
                                         .permitAll()
+                                        .requestMatchers(signedIn, admins)
+                                        .authenticated()
                                         .requestMatchers(admins)
                                         .hasRole("ADMIN")
-                                        .requestMatchers(signedIn)
-                                        .authenticated()
                                         .anyRequest()
                                         .denyAll())
                 .build();

@@ -32,7 +32,8 @@ public class BotCatalog {
                 rows.stream().limit(query.pageSize()).toList(),
                 query.page(),
                 query.pageSize(),
-                rows.size() > query.pageSize());
+                rows.size() > query.pageSize(),
+                search);
     }
 
     public boolean isDefaultPage(CollectionQuery<BotSortField> query, String search) {

@@ -141,7 +141,7 @@ class BotHttpTest {
                         mapper.readTree(
                                 """
                 {"items":[{"id":"9007199254740994","name":"Study Bot","description":"Public"}],
-                 "page":0,"pageSize":25,"hasNext":false}
+                 "page":0,"pageSize":25,"hasNext":false,"q":""}
                 """));
         assertThat(second.getContentAsString()).isEqualTo(first.getContentAsString());
         verify(bots, times(1)).findCatalogPage(query, "");
@@ -158,11 +158,11 @@ class BotHttpTest {
                         List.of(
                                 new Order<>(BotSortField.NAME, true),
                                 new Order<>(BotSortField.ID, false)));
-        when(bots.findCatalogPage(query, "synthetic search")).thenReturn(List.of());
+        when(bots.findCatalogPage(query, "Synthetic Search")).thenReturn(List.of());
         var result =
                 http.perform(
                                 get(CatalogRoutes.COLLECTION)
-                                        .param("q", " synthetic search ")
+                                        .param("q", " Synthetic Search ")
                                         .param("page", "3")
                                         .param("pageSize", "9")
                                         .param("sort", "-name"))
@@ -173,12 +173,12 @@ class BotHttpTest {
                 .isEqualTo(
                         mapper.readTree(
                                 """
-                        {"items":[],"page":3,"pageSize":9,"hasNext":false}
+                        {"items":[],"page":3,"pageSize":9,"hasNext":false,"q":"Synthetic Search"}
                         """));
-        verify(bots).findCatalogPage(query, "synthetic search");
+        verify(bots).findCatalogPage(query, "Synthetic Search");
         assertThat(output)
                 .contains("path=\"/api/v1/catalog/bots\"")
-                .doesNotContain("synthetic search");
+                .doesNotContain("Synthetic Search");
         verify(cache, never()).get(any());
         verify(cache, never()).put(any(), any());
         verifyNoInteractions(users);

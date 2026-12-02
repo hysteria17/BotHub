@@ -4,7 +4,7 @@
 
 A visitor can find a published bot, register or sign in, choose an available model, and have a conversation with the bot. The signed-in user can reopen the conversation and see the remaining Bottie balance. One synthetic published bot and one locally configured Ollama model are enough to demonstrate this flow. Registration provides 150 Botties for the first requests.
 
-The first technical milestone is an administrator testing and managing local Ollama models (slices 1–3). Basic chat is available after slice 6. The first release with Bottie charging is ready after slice 7. Slice 8 follows with simulated Bottie purchases. The [draft MVP specification](product-specification.md) describes the remaining workflows.
+The first technical milestone is an administrator testing and managing local Ollama models (slices 1–3). Basic chat is available after slice 6. The first release with Bottie charging is ready after slice 7. Slice 8 follows with simulated Bottie purchases, and slice 9 adds password reset for local testing. The [draft MVP specification](product-specification.md) describes the remaining workflows.
 
 Each slice delivers its PostgreSQL changes, server behavior and authorization, API contract, and React workflow together. Add Flyway migrations as the relevant entities enter the product. Use the [architecture](architecture.md), [domain model](entity-domain-model.md), and [API conventions](api-conventions.md) for implementation and document each endpoint contract in its slice. Use the [local setup](../README.md#local-infrastructure) and synthetic test data throughout.
 
@@ -176,8 +176,28 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 **Depends on** slices 2 and 7 for signed-in accounts and balance handling. This slice introduces `payment_cards` using the [domain model](entity-domain-model.md#payment-cards).
 
+## Post-release · Account recovery
+
+### 9. Reset a forgotten password
+
+**Status — Planned.**
+
+**Story.** As a user who has forgotten my password, I can request a reset from **Sign in** and set a new password using a link from the local backend console.
+
+**API contract.** Before implementation, document `POST /api/v1/auth/password-reset/request` and `POST /api/v1/auth/password-reset/confirm` in the [OpenAPI YAML](openapi.yaml). Both endpoints are available without signing in and follow the existing CSRF conventions.
+
+**Acceptance criteria**
+
+- **Reset password** on the **Sign in** form opens a form with an **Email** field and a **Reset** button. The request endpoint returns the same `202 Accepted` response for a valid email address whether the account is active, blocked, or unknown. The response and browser UI contain only a generic acknowledgment.
+- The backend prints a reset link for an active synthetic account in the local backend terminal when `BOTHUB_PASSWORD_RESET_CONSOLE_ENABLED=true`. The setting defaults to off. The console is accessible only to the local developer, and reset links stay out of collected logs. This workflow requires no mail server or email provider.
+- The link contains a signed JWT with the account ID as `sub`, the account email, the `password_reset` purpose, a unique `jti`, and an expiration (`exp`). Use 15 minutes as the initial lifetime. Opening the link displays **New password** and **Confirm password**. Only submitting the form changes the password.
+- The confirm endpoint uses the JWT as the authorization credential. It verifies the signature, purpose, expiration, and single-use status. It loads the active account by the verified `sub` and checks that the email still matches. Apply the existing password rules and `PasswordEncoder`. Update the password hash and consume the token in one PostgreSQL transaction so concurrent submissions can succeed at most once.
+- After a successful reset, end the account's existing sessions and return the user to **Sign in**. Verify that the new password works, the old password fails, and invalid, expired, or previously used links cannot change the password.
+
+**Depends on** slices 1 and 2 for persisted accounts, password handling, and the shared sign-in flow.
+
 ## Implementation order and open decisions
 
-- Deliver **1 → 2 → 3 → 4 → 5** for administrator sign-in, regular user accounts, model setup, bot management, and the public catalog. Implement basic chat in **6**, then add charging in **7** and saved card management and simulated purchases in **8**.
+- Deliver **1 → 2 → 3 → 4 → 5** for administrator sign-in, regular user accounts, model setup, bot management, and the public catalog. Implement basic chat in **6**, then add charging in **7**, saved card management and simulated purchases in **8**, and local password reset in **9**.
 - The first administrator is created by the initial Flyway migration. Define the environment variable names and how the migration receives the bootstrap values in slice 1. Choose a local model for slice 3 and create a sample bot through the management interface in slice 4.
 - Track the specification's educational exercises separately from this delivery sequence. Resolve any open access rules in the affected product and endpoint specifications.

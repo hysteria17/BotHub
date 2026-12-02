@@ -13,6 +13,7 @@ export interface CatalogPage {
   page: number;
   pageSize: number;
   hasNext: boolean;
+  q: string;
 }
 
 export interface CatalogQuery {

@@ -709,6 +709,7 @@ paths:
         pagination. Return the effective page and page size and set `hasNext`
         when more results follow. Return an empty page with `hasNext: false`
         when there are no matches or the requested page is beyond the results.
+        Every page includes the effective search string in `q`.
 
         The server caches the effective first page (page 0, page size 25,
         ID ascending, and empty search) in Redis for 60 seconds. Explicit
@@ -758,7 +759,7 @@ paths:
           example: '-name,id'
       responses:
         '200':
-          description: A page of published bot cards and pagination metadata.
+          description: A page of published bot cards, pagination metadata, and the effective search string.
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -778,12 +779,14 @@ paths:
                     page: 0
                     pageSize: 25
                     hasNext: false
+                    q: ''
                 emptyPage:
                   value:
                     items: []
                     page: 0
                     pageSize: 25
                     hasNext: false
+                    q: asd
         '400':
           description: An unknown or repeated query parameter or an invalid value produces `invalid_query_parameter`.
           content:
@@ -2568,7 +2571,7 @@ components:
               $ref: '#/components/schemas/Username'
     CatalogBotPage:
       type: object
-      required: [items, page, pageSize, hasNext]
+      required: [items, page, pageSize, hasNext, q]
       properties:
         items:
           type: array
@@ -2585,6 +2588,9 @@ components:
           maximum: 100
         hasNext:
           type: boolean
+        q:
+          type: string
+          description: The search value with surrounding whitespace removed and original case preserved. An empty string means no search.
     BotCreateRequest:
       type: object
       additionalProperties: false

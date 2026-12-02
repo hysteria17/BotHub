@@ -34,10 +34,10 @@ class CatalogRedisTest {
                         .redisCacheManager(connections, JsonMapper.builder().build());
         manager.afterPropertiesSet();
         var cache = manager.getCache(CatalogCacheConfiguration.CACHE_NAME);
-        var empty = new CatalogBot.Page(List.of(), 0, 25, false);
+        var empty = new CatalogBot.Page(List.of(), 0, 25, false, "");
         var populated =
                 new CatalogBot.Page(
-                        List.of(new CatalogBot.Card("1", "Synthetic", "Public")), 0, 25, false);
+                        List.of(new CatalogBot.Card("1", "Synthetic", "Public")), 0, 25, false, "");
 
         try {
             assertThat(cache.get(entry)).isNull();

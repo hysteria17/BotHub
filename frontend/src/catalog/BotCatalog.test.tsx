@@ -35,8 +35,8 @@ function button(tree: ReactNode, name: string) {
   return control!.props;
 }
 
-function page(items = [card], page = 0, hasNext = false) {
-  return Response.json({ items, page, pageSize: 25, hasNext });
+function page(items = [card], page = 0, hasNext = false, q = "") {
+  return Response.json({ items, page, pageSize: 25, hasNext, q });
 }
 
 function installFetch(...responses: (Response | Promise<Response>)[]) {
@@ -99,11 +99,11 @@ it("loads the anonymous catalog and renders linked card content as text", async 
 it("restores URL state, resets changed and cleared searches, and keeps search across pages", async () => {
   const location = installLocation("?q=old&page=3");
   const fetchMock = installFetch(
-    page([card], 3, true),
-    page([card], 0, true),
-    page([], 1),
+    page([card], 3, true, "old"),
+    page([card], 0, true, "new & test"),
+    page([], 1, false, "new & test"),
     page([]),
-    page([], 1),
+    page([], 1, false, "new & test"),
   );
   const view = new HookRender(() => BotCatalog({ search: "?q=old&page=3" }));
   view.render();
@@ -166,7 +166,7 @@ it("retries a failed search and ignores a superseded response", async () => {
   const fetchMock = installFetch(
     old,
     Response.json({}, { status: 500 }),
-    page([]),
+    page([], 0, false, "new"),
   );
   const view = new HookRender(() => BotCatalog({ search: "" }));
   view.render();

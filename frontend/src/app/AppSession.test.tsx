@@ -231,7 +231,13 @@ it.each([
     const fetchMock = installFetch(
       pending,
       pathname === "/"
-        ? Response.json({ items: [bot], page: 2, hasNext: false, pageSize: 25 })
+        ? Response.json({
+            items: [bot],
+            page: 2,
+            hasNext: false,
+            pageSize: 25,
+            q: "study",
+          })
         : Response.json(bot),
       Response.json(account),
     );
