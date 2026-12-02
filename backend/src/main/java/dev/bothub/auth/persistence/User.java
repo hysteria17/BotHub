@@ -15,17 +15,25 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false, columnDefinition = "text")
     private String email;
+
+    @Column(nullable = false, columnDefinition = "text")
     private String username;
+
+    @Column(nullable = false, columnDefinition = "text")
     private String passwordHash;
 
-    @Column(name = "is_admin")
+    @Column(name = "is_admin", nullable = false)
     private boolean admin;
 
-    @Column(name = "is_blocked")
+    @Column(name = "is_blocked", nullable = false)
     private boolean blocked;
 
+    @Column(nullable = false)
     private int bottiesBalance;
+
+    @Column(nullable = false)
     private Instant lastDailyRewardAt;
 
     protected User() {}

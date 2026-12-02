@@ -21,6 +21,7 @@ public class Conversation {
     @Column(nullable = false, updatable = false)
     private long botId;
 
+    @Column(nullable = true)
     private Long modelId;
 
     protected Conversation() {}

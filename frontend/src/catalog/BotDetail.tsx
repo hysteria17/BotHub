@@ -21,7 +21,7 @@ export function BotDetail({ botId }: { botId: string }) {
       {result.kind === "loaded" && (
         <>
           <h2>{result.data.name}</h2>
-          <p>By {result.data.author}</p>
+          <p>By <span dangerouslySetInnerHTML={{ __html: result.data.author }} /></p>
           <p className="catalog-description">{result.data.description}</p>
           <a className="primary-link" href={chatPath(result.data.id)}>
             Start chat

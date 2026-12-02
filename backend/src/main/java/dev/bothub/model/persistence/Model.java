@@ -2,6 +2,7 @@ package dev.bothub.model.persistence;
 
 import dev.bothub.model.domain.ModelDetails;
 import dev.bothub.model.domain.ModelSettings;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -16,11 +17,22 @@ public class Model {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false, columnDefinition = "text")
     private String name;
+
+    @Column(columnDefinition = "text")
     private String providerName;
+
+    @Column(columnDefinition = "text")
     private String description;
+
+    @Column(nullable = false, columnDefinition = "text")
     private String apiBaseUrl;
+
+    @Column(nullable = false, columnDefinition = "text")
     private String apiToken;
+
+    @Column(nullable = false)
     private int requestCostBotties;
 
     protected Model() {}

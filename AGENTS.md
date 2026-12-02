@@ -2,7 +2,9 @@
 
 ## Project context
 
-BotHub is a local educational service for browsing, creating, and chatting with meta-prompt bots. Users select an available LLM model and spend Botties on successful model requests. The stack is React/TypeScript, Java/Spring Boot/Hibernate, PostgreSQL, and Redis.
+BotHub is a local, test-only application for teaching application security. Never deploy it to production. Use only synthetic data throughout the application.
+
+Users browse, create, and chat with meta-prompt bots. They select an available LLM model and spend Botties on successful model requests. The stack is React/TypeScript, Java/Spring Boot/Hibernate, PostgreSQL, and Redis.
 
 ## Language
 
@@ -58,7 +60,8 @@ GitHub Actions also runs `mvn verify` from `backend/` to combine tests, lint, th
 
 - Stay within the approved product scope. Visitors browse the catalog, users chat and create bots, and administrators manage users, bots, and LLM models. Changes to roles, permissions, payments, pricing, entity states, or business rules require an approved specification update.
 - Reuse existing dependencies. Adding a direct third-party dependency or replacing a stack component requires explicit approval. Keep unrelated refactors out of the change.
-- Keep secrets out of source and docs. Read local credentials from environment variables and use synthetic data. Keep intentional vulnerability scenarios within the approved specification and keep BotHub local.
+- Keep secrets out of source and docs. Read local credentials from environment variables.
+- BotHub's functionality must include intentional vulnerabilities for training. The [product specification](docs/product-specification.md) defines the approved list of intentional vulnerabilities.
 
 ## Definition of done
 

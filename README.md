@@ -5,6 +5,7 @@ BotHub is a local educational web app for browsing, creating, and chatting with 
 ## Project documentation
 
 - [Product specification](docs/product-specification.md) defines MVP behavior and open product decisions.
+- [Training vulnerabilities](docs/VULNERABILITIES.md) lists the required application security exercise topics.
 - [Entity domain model](docs/entity-domain-model.md) defines the proposed PostgreSQL schema.
 - [Architecture](docs/architecture.md) describes the stack and local environment.
 - [API conventions](docs/api-conventions.md) defines the proposed HTTP and JSON rules shared by all endpoints.

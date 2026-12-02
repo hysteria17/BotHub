@@ -27,6 +27,7 @@ public class ChatMessage {
     @Column(nullable = false, columnDefinition = "text", updatable = false)
     private String content;
 
+    @Column(nullable = true)
     private Long modelId;
 
     @Column(columnDefinition = "text", updatable = false)

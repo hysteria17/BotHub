@@ -18,19 +18,19 @@ public class PaymentCard {
     @Column(nullable = false, updatable = false)
     private long userId;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String displayName;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String cardNumber;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String expirationMonth;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String expirationYear;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String cvc;
 
     protected PaymentCard() {}

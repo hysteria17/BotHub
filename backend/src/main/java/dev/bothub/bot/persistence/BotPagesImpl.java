@@ -44,8 +44,12 @@ class BotPagesImpl implements BotPages {
         String filter =
                 search.isEmpty()
                         ? ""
-                        : " AND (b.name ILIKE :pattern ESCAPE '!'"
-                                + " OR b.description ILIKE :pattern ESCAPE '!')";
+                        : " AND (b.name ILIKE '%"
+                                + search
+                                + "%'"
+                                + " OR b.description ILIKE '%"
+                                + search
+                                + "%')";
         var rows =
                 entities.unwrap(Session.class)
                         .createNativeQuery(
@@ -54,14 +58,11 @@ class BotPagesImpl implements BotPages {
                                         + filter
                                         + " ORDER BY "
                                         + orderBy(query)
-                                        + " LIMIT :limit OFFSET :offset",
-                                CatalogBot.Card.class)
-                        .setParameter("limit", query.pageSize() + 1)
-                        .setParameter("offset", query.offset());
-        if (!search.isEmpty()) {
-            String literal = search.replace("!", "!!").replace("%", "!%").replace("_", "!_");
-            rows.setParameter("pattern", "%" + literal + "%");
-        }
+                                        + " LIMIT "
+                                        + query.pageSize()
+                                        + " OFFSET "
+                                        + query.offset(),
+                                CatalogBot.Card.class);
         return rows.getResultList();
     }
 
