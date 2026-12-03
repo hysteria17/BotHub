@@ -48,6 +48,7 @@ import tools.jackson.databind.ObjectMapper;
         properties = {
             "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
             "spring.flyway.enabled=false",
+            "BOTHUB_PASSWORD_RESET_CONSOLE_ENABLED=false",
             "spring.data.redis.password="
         })
 class AuthenticationHttpTest {
@@ -98,6 +99,24 @@ class AuthenticationHttpTest {
         when(users.lockByLoginEmail(EMAIL)).thenReturn(Optional.of(user));
         when(users.findById(41L)).thenReturn(Optional.of(user));
         when(users.lockById(41L)).thenReturn(Optional.of(user));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void acknowledgesResetRequestsWithConsoleDeliveryDisabled(CapturedOutput output)
+            throws Exception {
+        var provisional = get(TOKEN, null);
+        var response =
+                post(
+                        "/auth/password-reset/request",
+                        session(provisional),
+                        json(provisional).get("token").asString(),
+                        "application/json",
+                        "{\"email\":\"active@example.test\"}");
+        assertThat(response.getResponse().getStatus()).isEqualTo(202);
+        assertThat(json(response).propertyNames()).containsExactly("message");
+        verify(users, never()).findActiveByLoginEmail(any());
+        assertThat(output.getAll()).doesNotContain("Password reset link:", "active@example.test");
     }
 
     @Test

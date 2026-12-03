@@ -87,6 +87,27 @@ Open [BotHub](http://127.0.0.1:5173) to browse published bots. The **BotHub home
 
 From a published bot’s detail page, choose **Start chat**. Sign in if prompted, check your Bottie balance and each model’s price, then select a model and send a message. A saved reply deducts its price once and updates the displayed balance. If the chat reports insufficient Botties, choose a cheaper model or refresh after another send completes. Reopen the same chat to recover its messages and saved model. If the saved model was removed, choose an available model before sending again. After an interrupted send, use **Refresh chat** to check both the history and balance before submitting another message.
 
+### Reset a local test password
+
+Run the backend in a private local terminal to enable password reset links. If the root `.password-reset.env` is missing, create it from the repository root. Git ignores the file.
+
+```sh
+(umask 077; set -C; key=$(openssl rand -base64 32) && \
+  printf "export BOTHUB_PASSWORD_RESET_SIGNING_KEY='%s'\n" "$key" > .password-reset.env)
+```
+
+From the repository root, start the backend with console delivery enabled. If the backend is already running, stop it first so the new process inherits these settings.
+
+```sh
+set -a
+. ./.env
+set +a
+. ./.password-reset.env
+BOTHUB_PASSWORD_RESET_CONSOLE_ENABLED=true mvn -f backend/pom.xml spring-boot:run
+```
+
+Use **Sign in → Reset password** and enter the email of an active synthetic account. Look for `Password reset link:` in the backend terminal. The form shows the same acknowledgment for every valid email address, including addresses that have no active account. The link opens the local frontend on `127.0.0.1:5173` and expires after 15 minutes. Enter and confirm the new password, then sign in again. Leave console delivery disabled when backend terminal output is collected or shared.
+
 ### Save test cards and buy Botties
 
 Open **Account → Payment methods** and choose **Add card**. Use synthetic text such as `Demo card`, `synthetic-card-0042`, `07`, `2035`, and `demo-cvc`. The saved card shows `****0042`. Use **Edit** to view or update the display name and expiration. Leave the number and CVC inputs empty to keep the saved values. Use **Delete** and **Confirm delete** to remove a card.

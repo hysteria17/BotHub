@@ -54,6 +54,10 @@ public class User {
         return username;
     }
 
+    public String getEmail() {
+        return email;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }
@@ -102,5 +106,9 @@ public class User {
 
     public void changeUsername(String username) {
         this.username = username;
+    }
+
+    public void resetPassword(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 }

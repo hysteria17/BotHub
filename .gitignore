@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+/.password-reset.env
 /compose.local.yml
 
 # Frontend and backend build output

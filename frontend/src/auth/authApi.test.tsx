@@ -44,6 +44,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("routes sign-in to password reset and reads the token from the URL fragment", () => {
+  expect(renderToStaticMarkup(<App pathname="/sign-in" />)).toContain(
+    'href="/request-password-reset">Reset password',
+  );
+  expect(
+    renderToStaticMarkup(
+      <App pathname="/reset-password" hash="#token=synthetic.jwt.value" />,
+    ),
+  ).toContain('type="hidden" name="token" value="synthetic.jwt.value"');
+});
+
 describe("signIn", () => {
   it("gets a CSRF token before submitting credentials", async () => {
     const fetchMock = vi

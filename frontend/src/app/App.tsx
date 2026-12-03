@@ -1,5 +1,7 @@
 import { ProtectedPage } from "../auth/ProtectedPage";
 import { RegisterForm } from "../auth/RegisterForm";
+import { RequestPasswordResetForm } from "../auth/RequestPasswordResetForm";
+import { ResetPasswordForm } from "../auth/ResetPasswordForm";
 import { SignInForm } from "../auth/SignInForm";
 import { BotCatalog } from "../catalog/BotCatalog";
 import { BotDetail } from "../catalog/BotDetail";
@@ -12,9 +14,11 @@ import { AppHeader } from "./AppHeader";
 export function App({
   pathname,
   search = "",
+  hash = "",
 }: {
   pathname: string;
   search?: string;
+  hash?: string;
 }) {
   const detail = /^\/catalog\/bots\/([^/]+)$/.exec(pathname);
   const chat = chatRoute.exec(pathname);
@@ -68,10 +72,20 @@ export function App({
         />
       ) : pathname === "/register" ? (
         <RegisterForm returnPath={returnPath} />
+      ) : pathname === "/request-password-reset" ? (
+        <RequestPasswordResetForm />
+      ) : pathname === "/reset-password" ? (
+        <ResetPasswordForm
+          key={hash}
+          token={new URLSearchParams(hash.slice(1)).get("token")}
+        />
       ) : (
         <SignInForm
           returnPath={returnPath}
           registered={new URLSearchParams(search).get("registered") === "1"}
+          passwordReset={
+            new URLSearchParams(search).get("passwordReset") === "1"
+          }
         />
       )}
     </main>

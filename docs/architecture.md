@@ -42,6 +42,8 @@ The bootstrap administrator, registration, and sign-in share Spring Security's s
 
 Sign-in rewards and username edits acquire a write lock on the same account row and commit changes before returning an account response. Sign-out invalidates the requesting session and expires its cookie.
 
+Password reset uses a dedicated HS256 JWT supplied to the confirmation endpoint. The optional local terminal delivery is disabled by default. The password reset service verifies the token with JJWT and compares its keyed password-state tag under the same account lock as sign-in. Committing the new salted hash invalidates links issued for the preceding hash. The operation only changes the existing `users.password_hash` field. Existing authenticated sessions stay active. [Slice 9 implementation plan](slice-9-implementation-plan.md)
+
 Bot management requires a valid session for an active account. On creation, the backend sets `bots.user_id` from the signed-in account. For regular users, the backend filters the management list by that owner ID and checks ownership on every management detail, update, and delete request. Administrators can list and manage all bots. The shared header’s **My Bots** link opens a list filtered to the session account before pagination. Administrators can switch to **All bots** from that page. Updates preserve the stored owner. [Bot management permissions](product-specification.md#bot-management)
 
 ### Conventions for new endpoints
@@ -95,7 +97,7 @@ Application log fields use internal account and model IDs and omit emails, usern
 
 Follow the [API conventions](api-conventions.md) for versioning, HTTP methods, JSON representations, errors, collection queries, authentication, and retries.
 
-The [OpenAPI contract](openapi.yaml) defines the chat selector, paginated history, synchronous send, sanitized provider errors, saved cards, and simulated purchases.
+The [OpenAPI contract](openapi.yaml) defines password reset, the chat selector, paginated history, synchronous send, sanitized provider errors, saved cards, and simulated purchases.
 
 ## Database and state
 

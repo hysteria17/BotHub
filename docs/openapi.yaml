@@ -1,9 +1,10 @@
 openapi: 3.1.2
 info:
   title: BotHub API
-  version: '1.6.0'
+  version: '1.7.0'
   description: |
     Release 1, slices 1–7, and slice 8 for saved test cards and simulated Bottie purchases.
+    Slice 9 adds password reset for local testing.
     The browser uses the same origin as the API and sends
     the session cookie when available. Responses for these operations use
     `Cache-Control: no-store` and a server-generated `X-Request-ID` for log correlation.
@@ -254,6 +255,139 @@ paths:
           $ref: '#/components/responses/AuthenticationRequired'
         '403':
           $ref: '#/components/responses/ProtectedWriteForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/password-reset/request:
+    post:
+      operationId: requestPasswordReset
+      summary: Request a local password reset link
+      description: |
+        Available before sign-in. Obtain the browser session cookie and token
+        from `GET /auth/csrf-token` and send the token in `X-CSRF-TOKEN`.
+        Validate CSRF before processing the request body.
+
+        Match the email case-insensitively. For an active synthetic account,
+        print a single-use reset link in the local backend terminal when
+        `BOTHUB_PASSWORD_RESET_CONSOLE_ENABLED=true`. The flag defaults to off.
+        The acknowledgment contains neither the reset link nor its JWT.
+        Reset links and JWTs stay out of collected application logs.
+        The request leaves the password and existing sessions intact.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+            example:
+              email: user@example.test
+      responses:
+        '202':
+          description: The same acknowledgment for active, blocked, and unknown addresses and for either console flag setting.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [message]
+                properties:
+                  message:
+                    type: string
+                    const: If the account is eligible, a password reset link will be generated.
+              example:
+                message: If the account is eligible, a password reset link will be generated.
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '403':
+          $ref: '#/components/responses/PasswordResetCsrfFailed'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          description: |
+            Valid JSON with invalid input produces `validation_failed`. Use
+            `required` for a missing or empty email, `invalid_type` for a
+            non-object body or a non-string email, `invalid_email` for an email
+            that fails format validation, and `unknown_field` for an extra property.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Set a new password using a reset token
+      description: |
+        Available before sign-in. Obtain the browser session cookie and token
+        from `GET /auth/csrf-token` and send the token in `X-CSRF-TOKEN`.
+        Validate CSRF before processing the request body. The reset JWT in the
+        JSON body authorizes the password change and identifies the account. The
+        React page `/reset-password#token=<JWT>` reads the JWT from the URL
+        fragment and stores it in a hidden `token` input. On form submission,
+        React sends the input value with `password` and `passwordConfirmation`.
+
+        Verify the JWT signature, its `password_reset` purpose, its expiration,
+        and its password-state claim. Resolve an active account by the verified
+        `sub` and require its current email to match the token. Under the account
+        lock, compare the password-state claim with the current password hash's
+        keyed tag and apply registration's password validation and hashing rules.
+        Committing the new password hash invalidates all links issued for the
+        preceding hash. Concurrent submissions against that hash can change the
+        password at most once.
+
+        After a successful reset, existing authenticated sessions stay active.
+        The browser returns to Sign in and obtains a fresh CSRF token before
+        submitting credentials.
+      security:
+        - browserSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirmation'
+            example:
+              token: '<reset JWT from the local backend console>'
+              password: example-new-password
+              passwordConfirmation: example-new-password
+      responses:
+        '204':
+          description: Password changed and prior reset links for the account are invalid.
+        '400':
+          $ref: '#/components/responses/InvalidRequestBody'
+        '403':
+          $ref: '#/components/responses/PasswordResetCsrfFailed'
+        '415':
+          $ref: '#/components/responses/JsonRequired'
+        '422':
+          description: |
+            Valid JSON with invalid input produces `validation_failed`. Use
+            `required` for missing or empty fields, `invalid_type` for a non-object
+            body or non-string values, `unknown_field` for an extra property, and
+            `password_mismatch` at `/passwordConfirmation` for unequal passwords.
+            Use the same `invalid_reset_token` issue at `/token` for a malformed,
+            invalidly signed, expired, previously used, or wrong-purpose token, or
+            when the account is missing, blocked, or its email no longer matches.
+            Error details omit submitted values and the cause of token rejection.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+              example:
+                type: /problems/validation-failed
+                title: Validation failed
+                status: 422
+                code: validation_failed
+                detail: Correct the invalid fields and try again.
+                errors:
+                  - location: body
+                    pointer: /token
+                    code: invalid_reset_token
+                    message: This password reset link is invalid or has expired. Request a new link.
         '500':
           $ref: '#/components/responses/InternalError'
   /users/me:
@@ -1862,6 +1996,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    PasswordResetCsrfFailed:
+      description: A missing or invalid CSRF token or session binding produces `csrf_failed`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     AuthenticationRequired:
       description: |
         A missing, anonymous, invalid, expired, or ended session, or a session
@@ -2360,6 +2500,32 @@ components:
           minLength: 1
           writeOnly: true
           description: Must match `password` exactly. Used only to validate the request.
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          $ref: '#/components/schemas/LoginEmail'
+    PasswordResetConfirmation:
+      type: object
+      additionalProperties: false
+      required: [token, password, passwordConfirmation]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          writeOnly: true
+          description: |
+            Signed reset JWT from the local reset link. Its claims include the
+            account ID as a positive decimal string in `sub`, the account `email`,
+            `purpose` set to `password_reset`, a unique `jti`, `password_state`
+            as a server-generated keyed tag, and `exp` set to 15 minutes after
+            issuance.
+        password:
+          $ref: '#/components/schemas/RegistrationRequest/properties/password'
+        passwordConfirmation:
+          $ref: '#/components/schemas/RegistrationRequest/properties/passwordConfirmation'
     SignInRequest:
       type: object
       required: [email, password]

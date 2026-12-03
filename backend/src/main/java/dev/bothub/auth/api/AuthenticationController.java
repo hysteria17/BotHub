@@ -4,6 +4,7 @@ import dev.bothub.auth.application.Account;
 import dev.bothub.auth.application.AccountAuthentication;
 import dev.bothub.auth.application.AccountEvents;
 import dev.bothub.auth.application.EmailAddress;
+import dev.bothub.auth.application.PasswordReset;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
@@ -38,16 +39,19 @@ class AuthenticationController {
             Pattern.compile("\\s*", Pattern.UNICODE_CHARACTER_CLASS);
     private final AccountAuthentication accounts;
     private final AccountEvents events;
+    private final PasswordReset passwordReset;
     private final HttpSessionSecurityContextRepository securityContexts;
     private final HttpSessionCsrfTokenRepository csrfTokens;
 
     AuthenticationController(
             AccountAuthentication accounts,
             AccountEvents events,
+            PasswordReset passwordReset,
             HttpSessionSecurityContextRepository securityContexts,
             HttpSessionCsrfTokenRepository csrfTokens) {
         this.accounts = accounts;
         this.events = events;
+        this.passwordReset = passwordReset;
         this.securityContexts = securityContexts;
         this.csrfTokens = csrfTokens;
     }
@@ -69,11 +73,7 @@ class AuthenticationController {
         String confirmation =
                 textField(body, "passwordConfirmation", "Password confirmation", errors);
         rejectUnknownFields(body, Set.of("email", "password", "passwordConfirmation"), errors);
-        if (password != null && confirmation != null && !password.equals(confirmation)) {
-            errors.add(
-                    new ApiProblem.FieldError(
-                            "/passwordConfirmation", "password_mismatch", "Passwords must match."));
-        }
+        validatePasswordConfirmation(password, confirmation, errors);
         if (!errors.isEmpty()) {
             return ApiProblem.validation(errors).toResponse();
         }
@@ -81,6 +81,57 @@ class AuthenticationController {
         Account account = accounts.register(email, password);
         return ResponseEntity.created(URI.create("/api/v1/users/" + account.id()))
                 .body(AccountResponse.from(account));
+    }
+
+    @PostMapping(
+            path = AuthenticationRoutes.PASSWORD_RESET_REQUEST,
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<?> requestPasswordReset(@RequestBody(required = false) JsonNode body) {
+        ApiProblem bodyProblem = objectBodyProblem(body);
+        if (bodyProblem != null) {
+            return bodyProblem.toResponse();
+        }
+        List<ApiProblem.FieldError> errors = new ArrayList<>();
+        String email = emailField(body, errors);
+        rejectUnknownFields(body, Set.of("email"), errors);
+        if (!errors.isEmpty()) {
+            return ApiProblem.validation(errors).toResponse();
+        }
+        passwordReset.request(email);
+        return ResponseEntity.accepted()
+                .body(
+                        new PasswordResetAcknowledgment(
+                                "If the account is eligible, a password reset link will be generated."));
+    }
+
+    @PostMapping(
+            path = AuthenticationRoutes.PASSWORD_RESET_CONFIRM,
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<?> confirmPasswordReset(@RequestBody(required = false) JsonNode body) {
+        ApiProblem bodyProblem = objectBodyProblem(body);
+        if (bodyProblem != null) {
+            return bodyProblem.toResponse();
+        }
+        List<ApiProblem.FieldError> errors = new ArrayList<>();
+        String token = textField(body, "token", "Reset token", errors);
+        String password = textField(body, "password", "Password", errors);
+        String confirmation =
+                textField(body, "passwordConfirmation", "Password confirmation", errors);
+        rejectUnknownFields(body, Set.of("token", "password", "passwordConfirmation"), errors);
+        validatePasswordConfirmation(password, confirmation, errors);
+        if (!errors.isEmpty()) {
+            return ApiProblem.validation(errors).toResponse();
+        }
+        if (!passwordReset.confirm(token, password)) {
+            return ApiProblem.validation(
+                            List.of(
+                                    new ApiProblem.FieldError(
+                                            "/token",
+                                            "invalid_reset_token",
+                                            "This password reset link is invalid or has expired. Request a new link.")))
+                    .toResponse();
+        }
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping(path = AuthenticationRoutes.LOGIN, consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -230,7 +281,18 @@ class AuthenticationController {
         return field.asString();
     }
 
+    private static void validatePasswordConfirmation(
+            String password, String confirmation, List<ApiProblem.FieldError> errors) {
+        if (password != null && confirmation != null && !password.equals(confirmation)) {
+            errors.add(
+                    new ApiProblem.FieldError(
+                            "/passwordConfirmation", "password_mismatch", "Passwords must match."));
+        }
+    }
+
     record CsrfResponse(String token) {}
+
+    record PasswordResetAcknowledgment(String message) {}
 
     record AccountResponse(String id, String username, boolean isAdmin, int bottiesBalance) {
         static AccountResponse from(Account account) {

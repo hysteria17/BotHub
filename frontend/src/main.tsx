@@ -8,8 +8,19 @@ if (!root) {
   throw new Error("Missing BotHub root element");
 }
 
-createRoot(root).render(
-  <StrictMode>
-    <App pathname={window.location.pathname} search={window.location.search} />
-  </StrictMode>,
-);
+const appRoot = createRoot(root);
+
+function renderApp() {
+  appRoot.render(
+    <StrictMode>
+      <App
+        pathname={window.location.pathname}
+        search={window.location.search}
+        hash={window.location.hash}
+      />
+    </StrictMode>,
+  );
+}
+
+window.addEventListener("hashchange", renderApp);
+renderApp();

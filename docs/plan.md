@@ -180,19 +180,22 @@ The React and Spring Boot scaffolds are in place before slice 1. See the [local 
 
 ### 9. Reset a forgotten password
 
-**Status — Planned.**
+**Status — Completed.**
 
 **Story.** As a user who has forgotten my password, I can request a reset from **Sign in** and set a new password using a link from the local backend console.
 
-**API contract.** Before implementation, document `POST /api/v1/auth/password-reset/request` and `POST /api/v1/auth/password-reset/confirm` in the [OpenAPI YAML](openapi.yaml). Both endpoints are available without signing in and follow the existing CSRF conventions.
+**API contract.** The [OpenAPI YAML](openapi.yaml) defines `POST /api/v1/auth/password-reset/request` and `POST /api/v1/auth/password-reset/confirm`. Both endpoints are available without signing in and follow the existing CSRF conventions.
+
+**Implementation plan.** [Slice 9 implementation plan](slice-9-implementation-plan.md).
 
 **Acceptance criteria**
 
 - **Reset password** on the **Sign in** form opens a form with an **Email** field and a **Reset** button. The request endpoint returns the same `202 Accepted` response for a valid email address whether the account is active, blocked, or unknown. The response and browser UI contain only a generic acknowledgment.
 - The backend prints a reset link for an active synthetic account in the local backend terminal when `BOTHUB_PASSWORD_RESET_CONSOLE_ENABLED=true`. The setting defaults to off. The console is accessible only to the local developer, and reset links stay out of collected logs. This workflow requires no mail server or email provider.
-- The link contains a signed JWT with the account ID as `sub`, the account email, the `password_reset` purpose, a unique `jti`, and an expiration (`exp`). Use 15 minutes as the initial lifetime. Opening the link displays **New password** and **Confirm password**. Only submitting the form changes the password.
-- The confirm endpoint uses the JWT as the authorization credential. It verifies the signature, purpose, expiration, and single-use status. It loads the active account by the verified `sub` and checks that the email still matches. Apply the existing password rules and `PasswordEncoder`. Update the password hash and consume the token in one PostgreSQL transaction so concurrent submissions can succeed at most once.
-- After a successful reset, end the account's existing sessions and return the user to **Sign in**. Verify that the new password works, the old password fails, and invalid, expired, or previously used links cannot change the password.
+- The link opens the React page at `/reset-password#token=<JWT>`. The signed JWT includes the account ID as `sub`, the account email, the `password_reset` purpose, a unique `jti`, and an expiration (`exp`). Use 15 minutes as the initial lifetime.
+- On page load, React reads the JWT from the URL fragment, puts it in a hidden `token` input, and displays **New password** and **Confirm password**. If the token is missing, React displays an invalid-link message. On submission, React sends the hidden input value with the new password and its confirmation in the JSON request.
+- The confirm endpoint verifies the JWT signature, purpose, expiration, email, and keyed password-state claim. It loads the active account by the verified `sub` and checks the current password state under the existing account row lock. Apply the existing password rules and `PasswordEncoder`. Committing the new hash invalidates all reset links issued for the preceding hash.
+- After a successful reset, return the user to **Sign in**. Existing sessions stay active. Verify that the new password works, the old password fails, and invalid, expired, or superseded links cannot change the password.
 
 **Depends on** slices 1 and 2 for persisted accounts, password handling, and the shared sign-in flow.
 

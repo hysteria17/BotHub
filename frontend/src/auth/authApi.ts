@@ -90,6 +90,33 @@ export async function updateUsername(username: string) {
   );
 }
 
+export async function requestPasswordReset(email: string) {
+  return request<{ message: string }>(
+    "/auth/password-reset/request",
+    await withCsrf({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    }),
+  );
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  password: string,
+  passwordConfirmation: string,
+) {
+  return request(
+    "/auth/password-reset/confirm",
+    await withCsrf({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, password, passwordConfirmation }),
+    }),
+    true,
+  );
+}
+
 export async function signOut() {
   try {
     await request("/auth/logout", await withCsrf({ method: "POST" }), true);

@@ -66,6 +66,11 @@ Versions, deployment architecture, authentication method, and specific LLM provi
 - Hard-deleting a user deletes their bots, conversations and messages, and saved cards. Blocking a user does not delete or change those records.
 - **Intentional vulnerability:** passwords are stored using a deliberately simple hash without a salt. This is an educational requirement and must not be silently replaced with secure password hashing during implementation.
 
+### Local password reset
+
+- The sign-in page lets a visitor request a reset using an email address. The confirmation message is the same for every valid address. A local developer can enable delivery to the private backend terminal for active synthetic accounts.
+- The single-use link expires after 15 minutes and opens a form for entering and confirming the new password. A successful reset invalidates previously issued reset links for the account and returns the user to sign-in. Existing sessions stay active. [Release plan](plan.md#9-reset-a-forgotten-password)
+
 ### Administrator role
 
 - The `users` database table has an `is_admin` boolean flag.

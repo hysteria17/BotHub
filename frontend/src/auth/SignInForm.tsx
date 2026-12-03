@@ -7,9 +7,11 @@ export function signedInPath(account: Account) {
 
 export function SignInForm({
   registered = false,
+  passwordReset = false,
   returnPath,
 }: {
   registered?: boolean;
+  passwordReset?: boolean;
   returnPath?: string;
 }) {
   const inFlight = useRef(false);
@@ -44,6 +46,9 @@ export function SignInForm({
     <section className="auth-panel" aria-labelledby="sign-in-title">
       <h2 id="sign-in-title">Sign in</h2>
       {registered && <p role="status">Account created. You can now sign in.</p>}
+      {passwordReset && (
+        <p role="status">Password updated. Sign in with your new password.</p>
+      )}
       <form onSubmit={handleSubmit} aria-busy={submitting}>
         <label htmlFor="sign-in-email">Email</label>
         <input
@@ -66,6 +71,9 @@ export function SignInForm({
           {submitting ? "Signing in…" : "Sign in"}
         </button>
       </form>
+      <p>
+        <a href="/request-password-reset">Reset password</a>
+      </p>
       <p>
         <a
           href={

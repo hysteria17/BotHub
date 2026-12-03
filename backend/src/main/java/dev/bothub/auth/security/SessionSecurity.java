@@ -41,6 +41,8 @@ class SessionSecurity {
                     AuthenticationRoutes.CSRF_TOKEN,
                     AuthenticationRoutes.LOGIN,
                     AuthenticationRoutes.REGISTER,
+                    AuthenticationRoutes.PASSWORD_RESET_REQUEST,
+                    AuthenticationRoutes.PASSWORD_RESET_CONFIRM,
                     CatalogRoutes.COLLECTION,
                     CatalogRoutes.DETAIL);
     private static final List<String> ADMIN_ROUTES =
